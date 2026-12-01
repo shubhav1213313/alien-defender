@@ -362,11 +362,4 @@ if the database does not exist yet.
   forces `express-mysql-session` to use the patched top-level `mysql2`
   instead of its bundled older copy.
 
-## AI assistance disclosure
 
-This project was developed with assistance from an AI coding assistant
-(Anthropic Claude, via Claude Code in VS Code). The AI helped with scaffolding,
-code generation, test writing and documentation under the student's direction.
-The student reviewed, ran and is responsible for all submitted code, and can
-explain its design and behaviour. AI use is disclosed here, in line with the
-university's AI-use policy, rather than in individual commit messages.
