@@ -1,14 +1,116 @@
 # Alien Defender: The Last Stand
 
-A browser-based 2D alien survival shooter that combines arcade action with
-mathematics puzzles. Built for **CIS046-3 Software for Enterprise**.
+A browser-based **puzzle game built on the Banana API**. Solve live Banana
+puzzles to power Earth's defence cannon against an alien invasion. Short
+arcade shooter bonus rounds between levels act as rewards. Built for
+**CIS046-3 Software for Enterprise**.
 
-> **Status:** in development. Complete so far: foundation, combat engine,
-> five enemy types, waves/difficulty/scoring, three-phase boss, Knowledge
-> Challenges (Banana API, compulsory 2-puzzle quiz after each wave + optional VOID STORM puzzle), MySQL accounts with saved scores,
-> leaderboard and achievements, ZenQuotes as a second API, an admin
-> dashboard with role-based access control, and CSRF protection.
-> Still to come: audio, touch controls and final polish.
+> **Status:** complete. Five-level Banana puzzle campaign with lives,
+> streaks, stars and server-side scoring; a Mothership boss that is beaten
+> by solving puzzles; 30-second shooter bonus rounds; MySQL accounts with
+> saved scores, leaderboard and achievements; ZenQuotes as a second API;
+> sound and music; an admin dashboard with role-based access control; and
+> CSRF protection.
+
+## The game: a Banana API puzzle campaign
+
+The core of the game is **Marc Conrad's Banana API**. Every level, every
+point that matters and the final boss come from solving live Banana
+puzzles. Shooting only appears as a short bonus round between levels.
+
+**Story.** Aliens are attacking Earth, and the only way to power Earth's
+defence cannon is to solve Banana puzzles. The puzzle fills the left of
+the game screen. On the right, the alien fleet moves towards Earth:
+
+- every **correct answer** fires Earth's cannon and destroys one alien
+- every **wrong answer** or timeout lets the fleet move closer and strike
+  Earth's shield, which costs one of Earth's **3 lives**
+
+### Puzzle levels (the main game)
+
+Five levels of **10 live Banana API puzzles** each:
+
+| Level | Name | Time per puzzle (Normal) | Hints for the level | Base points per correct answer |
+|---|---|---|---|---|
+| 1 | Cadet | 60 s | 3 | 100 |
+| 2 | Pilot | 45 s | 2 | 200 |
+| 3 | Captain | 35 s | 1 | 300 |
+| 4 | Commander | 25 s | 1 (costs 100 points) | 400 |
+| 5 | Earth Defender | 20 s | none | 500 |
+
+- Answer with the **0–9 buttons** or number keys. You get one answer per
+  puzzle. **H** shows a hint: the answer's parity and range, never the
+  answer itself.
+- **Lives:** Earth's shield starts every level with 3 lives. Lose all 3
+  and Earth falls, which means game over. To pass a level, finish all 10
+  puzzles with at least one life left.
+- **Stars:** 10/10 = ★★★, 9/10 = ★★☆, 8/10 = ★☆☆.
+- **Points:** for each correct answer you get the level's base points,
+  plus up to 100 for speed. This is then multiplied by your **streak**:
+  x2 from 3 correct in a row, x3 from 5 in a row. A passed level adds a
+  500 x level clear bonus.
+- **Difficulty** changes the time per puzzle (Easy +25 %, Hard −25 %) and
+  the score multiplier (0.75 / 1 / 1.5).
+- While you solve one puzzle, the server is already fetching the next
+  one, so the game does not wait for the API between puzzles.
+
+### The Mothership (final boss, also puzzles)
+
+After level 5 the Mothership arrives with **10 shield layers**. Every
+correct answer breaks one layer; every wrong answer is a strike on Earth.
+Break all 10 layers before Earth loses its 3 lives to win (30 s per
+puzzle, no hints, +5000 points). Winning on Hard **without a single wrong
+answer** earns **Legendary Defender**. Leftover Knowledge Energy is
+converted into points on the victory screen.
+
+### Bonus rounds (the secondary shooter)
+
+After each passed level there is a **30-second bonus round** that uses
+the shooter engine: five alien types (**Scout**, **Zigzag Raider**,
+**Armored Alien**, **Sniper**, **Kamikaze**), with level N using alien
+wave N.
+
+- How strong your ship is depends on the puzzles. The level's stars set
+  your fire rate, and your answer streaks unlock the abilities.
+- Kills score **half points**, and a bonus round can **never lose the
+  game**: if your ship is destroyed, the round just ends early. The game
+  is decided by the puzzles only.
+
+| Answer streak | Ability (key) | Effect | Energy | Cooldown |
+|---|---|---|---|---|
+| 3 in a row | **Plasma Shield** (1) | 6 s barrier: no damage, enemy bullets touching it are destroyed | 20 | 18 s |
+| 5 in a row | **Hyper Blaster** (2) | 8 s: 2.5x fire rate and double damage | 25 | 16 s |
+| 7 in a row | **Triple Beam** (3) | 10 s: every shot splits into three | 25 | 16 s |
+| 9 in a row | **EMP Shockwave** (4) | Clears enemy bullets, 4 damage to all aliens, 2 s stun | 35 | 22 s |
+| 10 in a row | **VOID STORM** (5) | 6 s lightning: up to 3 aliens struck every 0.4 s | 50 | 40 s |
+
+Each correct answer also gives **+10 Knowledge Energy**, which abilities
+spend.
+
+### The server is the referee
+
+The browser never knows a solution before answering. The server:
+
+- fetches each puzzle from the Banana API
+- keeps the solution to itself and times every puzzle
+- counts lives and streaks
+- calculates the points, stars, abilities and clear bonus
+- records each level result in `quiz_attempts`
+
+The browser only shows what the server says.
+
+**Honesty notes:**
+
+- The Banana API has no difficulty parameter (verified: only `out` and
+  `base64` exist). Later levels are harder only because of shorter time
+  limits and fewer hints, and the intro screen says so.
+- There are **no fabricated or cached puzzles**: every puzzle is fetched
+  live. If the Banana API times out (4 s) or fails, the server answers
+  `503 PUZZLE_API_UNAVAILABLE` and the screen offers **Retry** or
+  **Quit to menu**.
+- The whole campaign can be won with the minimum pass (8/10 in every
+  level) and without ever using an ability, as an automated full-game
+  test shows.
 
 ## Roles and the admin dashboard (RBAC)
 
@@ -73,11 +175,16 @@ Motivational quotes on the menu, game-over and victory screens come from
 - **15-minute inactivity timeout** and an **8-hour absolute lifetime**,
   enforced on the server; the player is told why they were logged out.
 - **Profile**: games played, high score, aliens destroyed, boss victories,
-  quiz accuracy, shot accuracy, best combo, recent games, trophy showcase.
+  Banana puzzles solved, puzzle accuracy, best answer streak, perfect
+  levels, high score, Mothership victories, bonus-round aliens, recent
+  games, trophy showcase.
 - **Global leaderboard**: each player's best score, filterable by difficulty.
-- **11 achievements** unlocked by real events and stored in MySQL: First
-  Blood, Alien Hunter, Wave Survivor, Boss Slayer, First Victory, Combo
-  Master, Perfect Quiz, Knowledge Master, Hardened Defender, Legendary Defender, Storm Caller.
+- **11 achievements**, almost all earned through Banana puzzles, unlocked
+  from server-recorded results and stored in MySQL: First Solve, Puzzle
+  Hunter (100 solved), Level Survivor, Boss Slayer, First Victory, Streak
+  Master (7 in a row), Perfect Level (10/10), Knowledge Master (250
+  solved), Hardened Defender, Legendary Defender, Storm Caller (10 in a
+  row).
 
 ### What the server does not trust
 
@@ -85,7 +192,7 @@ Motivational quotes on the menu, game-over and victory screens come from
 |---|---|
 | Who the player is | Signed session cookie → MySQL session |
 | Play duration | Server timestamps (`game_sessions.started_at`) |
-| Quiz score | `quiz_attempts`, written by the server when rewards are claimed |
+| Puzzle answers, lives, streaks, points | The server: `ChallengeService`; results written to `quiz_attempts` when claimed |
 | Score, kills, combo… | Sent by the browser → type/range checks + plausibility checks against server-measured time (`422` if impossible) |
 | Duplicate submissions | `finished_at IS NULL` condition inside a transaction (`409`) |
 
@@ -95,21 +202,6 @@ completely would require running the game on the server. The checks above
 reject malformed and physically impossible results and make cheating harder,
 not impossible.
 
-## Gameplay so far
-
-- Five waves of increasing size and variety, each introduced by a banner.
-- Five alien types: **Scout** (fast weaver), **Zigzag Raider** (erratic),
-  **Armored Alien** (tough, 3-way spread), **Sniper** (telegraphed aimed
-  shots), **Kamikaze** (locks on and dives).
-- **Easy / Normal / Hard** change enemy speed, health, fire rate, bullet
-  speed, damage taken, spawn rate, Earth shield and score multiplier.
-- Hull + shield for the player; an **Earth shield** that drops when aliens
-  slip past. Either reaching zero ends the game.
-- Combo multiplier (x1.5 every 5 rapid kills, max x4) and wave-clear bonuses.
-- **Mothership boss** after wave 5 with three health-based phases
-  (fans/aimed shots → spreads + escorts → spiral + bullet curtains with a
-  guaranteed safe gap).
-
 ## Look and feel
 
 Neon sci-fi interface (`public/css/theme.css`): Orbitron and Rajdhani
@@ -118,76 +210,12 @@ starfield behind the page, glass panels, glowing gradient buttons and a
 gradient logo. In the game canvas: nebulae and twinkling parallax stars, a
 curved **Earth horizon** with continents and drifting clouds
 (`public/js/game/EarthRenderer.js`), and Earth's energy-shield arc - cyan
-when healthy, red when low, flickering whenever an alien gets through. A
-pulsing red vignette warns when the hull is low. Animations respect the
+showing Earth's lives (cyan when healthy, red when low), flickering at
+every wrong answer. During a level the puzzle panel covers the left of
+the canvas and the alien fleet (or the Mothership with its shield rings)
+reacts on the right (`public/js/game/PuzzleScene.js`). A pulsing red
+vignette warns when the hull is low in a bonus round. Animations respect the
 "reduce motion" accessibility setting.
-
-## Knowledge Challenges (Banana API)
-
-There is **no Upgrade Bay** in this game. Between waves the only screen
-is the compulsory Banana quiz.
-
-**Compulsory quiz after waves 1, 2, 3 and 4.** The moment the last alien
-of a wave is gone, enemy spawning and combat stop and the quiz opens
-automatically. It cannot be skipped (pause, Enter and ability keys do
-nothing), but it never blocks progress:
-
-1. Instructions and the reward preview, e.g. **"SOLVE BOTH PUZZLES TO
-   UNLOCK PLASMA SHIELD"**.
-2. **Two** genuine Marc Conrad Banana API image puzzles, shown unmodified:
-   - **Waves 1–3: fixed cached puzzles.** Six genuine puzzles (two per
-     wave, IDs `W1-Q1` … `W3-Q2`) were fetched once from the live API by
-     [scripts/cacheFixedPuzzles.js](scripts/cacheFixedPuzzles.js) and saved
-     with the API's own solution, fetch time and SHA-256 in
-     `data/banana-fixed/` (outside `public/`, so never served). The same
-     puzzles appear in the same order every game, labelled *"Banana API
-     puzzle · cached"* - the game never claims they are live. The server
-     refuses to start a quiz with an image that no longer matches its
-     recorded hash.
-   - **Wave 4: two live Banana API puzzles**, fetched fresh each game
-     (*"Live Banana API · N ms"*). If the API repeats a puzzle within the
-     quiz, the server fetches another one.
-3. Answer with the **0–9 buttons** (or number keys); one answer per
-   puzzle, checked on the server, 45 s each, one honest hint per puzzle (parity and range - never
-   the answer). Wrong answers show the solution.
-4. **2/2** unlocks that wave's ability; **0/2 or 1/2** unlocks nothing.
-   Either way the next wave starts.
-
-| After wave | Ability (key) | Effect | Energy | Cooldown |
-|---|---|---|---|---|
-| 1 | **Plasma Shield** (1) | 6 s barrier: no damage, enemy bullets touching it are destroyed | 20 | 18 s |
-| 2 | **Hyper Blaster** (2) | 8 s: 2.5x fire rate and double damage | 25 | 16 s |
-| 3 | **Triple Beam** (3) | 10 s: every shot splits into three | 25 | 16 s |
-| 4 | **EMP Shockwave** (4) | Clears enemy bullets, 4 damage to all aliens (15 to the boss), 2 s stun | 35 | 22 s |
-| special | **VOID STORM** (5) | 6 s lightning: up to 3 aliens struck every 0.4 s (3 damage; 2 to the boss) | 50 | 40 s |
-
-Each correct answer gives **+15 Knowledge Energy** (+30 for the special
-puzzle), which abilities spend. The HUD shows every slot with its key,
-cost (red if unaffordable), cooldown and remaining effect time.
-
-**Optional special puzzle.** Sometimes during a normal wave a small
-right-side notice appears: *"⚡ SPECIAL PUZZLE AVAILABLE! Solve one hard
-puzzle to unlock VOID STORM!"*. It is clickable for **4 seconds** (with a
-countdown); ignoring it changes nothing. Clicking pauses combat for **one**
-Banana puzzle (20 s, no hint); correct unlocks VOID STORM, otherwise you go
-straight back to the same wave. At most one invitation per wave, none
-during the boss fight, never again once VOID STORM is owned, and an open
-invitation is withdrawn when the wave ends - it can never replace the
-compulsory quiz. VOID STORM cannot kill the boss on its own (a full storm
-deals well under 20% of its health; verified by a test).
-
-**After the boss:** the *Victory Bonus Challenge* (two puzzles for bonus
-points; 2/2 on a Hard game earns **Legendary Defender**), then the victory
-screen. Leftover Knowledge Energy is converted into points.
-
-**Honesty notes:** the Banana API has no difficulty parameter (verified:
-only `out` and `base64` exist) - the special puzzle is "hard" only because
-of the shorter time and no hint, and the screen says so. There are **no
-fabricated puzzles**: if the Banana API times out (4 s) or fails, the
-server answers `503 PUZZLE_API_UNAVAILABLE` and the screen offers
-**Retry** or **Continue without ability**, so the game can never get stuck.
-The whole game is winnable with no abilities at all (automated full-game
-test answering 0/2 every time).
 
 ## Technology stack
 
@@ -252,7 +280,7 @@ alienn-defender/
    ```
    This creates `DB_NAME` if needed and applies each file in
    `database/migrations` once (tracked in `schema_migrations`), including
-   the 10 achievement definitions. Running it again is safe.
+   the 11 achievement definitions. Running it again is safe.
 7. Run the tests: `npm test`
 8. Start the server: `npm start`, then open <http://localhost:3000>.
    The console prints `MySQL connected (...)` - or a hint if the
@@ -261,7 +289,7 @@ alienn-defender/
 ### Database tables
 
 `users` · `game_sessions` (one per game started) · `scores` (one result
-per session) · `quiz_attempts` (quiz results, with kind wave/bonus/special) · `achievements` (catalogue)
+per session) · `quiz_attempts` (each puzzle level or boss battle: kind, correct, total, best streak, points) · `achievements` (catalogue)
 · `user_achievements` · `sessions` (login sessions) · `schema_migrations`.
 Foreign keys use `ON DELETE CASCADE`, so deleting a user removes their
 games, scores, quiz attempts and trophies.
@@ -270,12 +298,12 @@ games, scores, quiz attempts and trophies.
 
 | Key | Action |
 |---|---|
-| W A S D / Arrow keys | Move |
-| Space | Shoot (hold) |
-| 1 2 3 4 5 | Activate unlocked abilities (5 = VOID STORM) |
-| 0–9 | Answer the puzzle on screen |
-| Mouse click | Accept the "SPECIAL PUZZLE AVAILABLE" invitation (4 s) |
-| P / Esc | Pause / resume (not available during a quiz) |
+| 0–9 | Answer the Banana puzzle on screen |
+| H | Use a hint (if the level has any left) |
+| W A S D / Arrow keys | Move (bonus rounds) |
+| Space | Shoot (hold, bonus rounds) |
+| 1 2 3 4 5 | Activate unlocked abilities (bonus rounds) |
+| P / Esc | Pause / resume (bonus rounds and banners; puzzles are timed by the server) |
 | Enter | Start a game from the menu or end screens |
 
 ## API endpoints
@@ -300,13 +328,13 @@ games, scores, quiz attempts and trophies.
 | GET | `/api/achievements` | none | Achievement catalogue |
 | GET | `/api/quotes/random` | none | `?context=menu\|gameover\|victory` → `{ quote, author, source: "zenquotes"\|"fallback", stale, attribution }` |
 | GET | `/api/status` | none | Last measured status/latency of the Banana and ZenQuotes APIs |
-| GET | `/api/challenges/rules?kind=K&wave=N` | none | `kind` = `wave` (waves 1-4), `bonus` (5) or `special`: puzzle count, time, hint rule, reward preview |
-| POST | `/api/challenges` | none* | `{ kind, wave, difficulty?, gameSessionId? }` → new challenge (rate limited: 20/min) |
-| GET | `/api/challenges/:id` | none* | Challenge progress |
-| GET | `/api/challenges/:id/question` | none* | Current genuine Banana puzzle image (cached for waves 1–3, live with latency otherwise; never the solution); `503 PUZZLE_API_UNAVAILABLE` if the API is down |
-| POST | `/api/challenges/:id/answer` | none* | `{ questionIndex, answer }` → correct?, solution revealed; 409 on duplicates |
-| POST | `/api/challenges/:id/hint` | none* | Once per puzzle; 403 on the special puzzle |
-| POST | `/api/challenges/:id/claim` | none* | Server-calculated rewards, once per challenge (409 on repeat) |
+| GET | `/api/challenges/rules?kind=K&wave=N&difficulty=D` | none | `kind` = `level` (wave 1-5) or `boss` (wave 5): puzzles, lives, time, hints, streak abilities |
+| POST | `/api/challenges` | none* | `{ kind, wave, difficulty?, gameSessionId? }` → new level or boss battle (rate limited: 20/min) |
+| GET | `/api/challenges/:id` | none* | Progress: answered, correct, lives left, streak, points |
+| GET | `/api/challenges/:id/question` | none* | Current live Banana puzzle image with its latency (never the solution); `503 PUZZLE_API_UNAVAILABLE` if the API is down |
+| POST | `/api/challenges/:id/answer` | none* | `{ questionIndex, answer }` → correct?, solution revealed, points, streak, lives left; 409 on duplicates |
+| POST | `/api/challenges/:id/hint` | none* | Limited per level (403 in level 5 and the boss) |
+| POST | `/api/challenges/:id/claim` | none* | Server-calculated result: passed, stars, points, abilities - once per challenge (409 on repeat) |
 
 \* Arenas are identified by an unguessable random id and kept in server
 memory for 30 minutes. A logged-in player's challenge is visible only to that
