@@ -2,8 +2,7 @@ import { WORLD_WIDTH, WORLD_HEIGHT } from './game/constants.js';
 import { InputHandler } from './game/InputHandler.js';
 import { GameEngine } from './game/GameEngine.js';
 import { getDifficulty } from './game/DifficultySettings.js';
-import { KnowledgeArena } from './ui/KnowledgeArena.js';
-import { SpecialOffer } from './ui/SpecialOffer.js';
+import { PuzzleScreen } from './ui/PuzzleScreen.js';
 import { Panels } from './ui/Panels.js';
 import { AccountUI } from './ui/AccountUI.js';
 import { ProfileView, LeaderboardView } from './ui/PlayerViews.js';
@@ -47,16 +46,15 @@ const apiStatus = new ApiStatusIndicator({ bus, element: document.getElementById
 quotes.load('menu');
 apiStatus.refresh();
 
-// The Knowledge Challenge listens for 'arena:open' (after waves 1-4, after
-// the boss, or when the special invitation is accepted) and drives the
-// puzzle screens. Results are linked to the saved game for logged-in players.
-new KnowledgeArena({
+// The Banana puzzle screen - the main game. It listens for 'arena:open'
+// (each level and the Mothership) and runs the live Banana puzzles through
+// the server. Results are linked to the saved game for logged-in players.
+new PuzzleScreen({
   engine,
   root: document.getElementById('screen-arena'),
   getGameSessionId: () => recorder.gameSessionId,
   getDifficulty: () => engine.difficulty.id,
 });
-new SpecialOffer({ engine, element: document.getElementById('special-offer') });
 
 const selectedDifficulty = () => document.querySelector('input[name="difficulty"]:checked').value;
 const startGame = () => {
@@ -73,15 +71,16 @@ bus.on('state:change', ({ to }) => showOverlayFor(to));
 
 function renderSummary(listId, summary) {
   const accuracy = summary.shotsFired ? Math.round((summary.shotsHit / summary.shotsFired) * 100) : 0;
+  const puzzleAccuracy = summary.arenaQuestions ? Math.round((summary.arenaCorrect / summary.arenaQuestions) * 100) : 0;
   const rows = [
     ['Score', summary.score.toLocaleString()],
     ['Difficulty', getDifficulty(summary.difficulty).label],
-    ['Wave reached', `${summary.wave} / 5`],
-    ['Aliens destroyed', summary.enemiesDestroyed],
-    ['Best combo', summary.maxCombo],
-    ['Accuracy', `${accuracy}%`],
-    ['Puzzles solved', `${summary.arenaCorrect} / ${summary.arenaQuestions}`],
-    ['Abilities used', summary.abilitiesUsed],
+    ['Banana puzzles solved', `${summary.arenaCorrect} / ${summary.arenaQuestions} (${puzzleAccuracy}%)`],
+    ['Best answer streak', summary.bestStreak],
+    ['Levels cleared', `${summary.wavesCleared} / 5`],
+    ['Stars', `${summary.stars} / 15`],
+    ['Bonus rounds: aliens destroyed', summary.enemiesDestroyed],
+    ['Bonus rounds: shot accuracy', `${accuracy}%`],
   ];
   if (summary.energyBonus) rows.push(['Leftover energy bonus', `+${summary.energyBonus.toLocaleString()}`]);
   if (summary.achievements.includes('legendary_defender')) rows.push(['Achievement', 'Legendary Defender']);

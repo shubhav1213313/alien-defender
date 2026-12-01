@@ -41,20 +41,22 @@ describe('GameStateManager (state pattern)', () => {
     const changes = [];
     bus.on('state:change', (c) => changes.push(c));
     const sm = new GameStateManager(bus);
+    sm.transition(GameState.WAVE_TRANSITION);
+    sm.transition(GameState.PUZZLE);
+    sm.transition(GameState.WAVE_TRANSITION);
     sm.transition(GameState.PLAYING);
     sm.transition(GameState.PAUSED);
     sm.transition(GameState.PLAYING);
-    expect(changes).toEqual([
-      { from: 'menu', to: 'playing' },
-      { from: 'playing', to: 'paused' },
-      { from: 'paused', to: 'playing' },
-    ]);
+    expect(changes.map((c) => c.to)).toEqual(['waveTransition', 'puzzle', 'waveTransition', 'playing', 'paused', 'playing']);
   });
 
   test.each([
     [GameState.MENU, GameState.VICTORY],
     [GameState.MENU, GameState.PAUSED],
     [GameState.PAUSED, GameState.GAME_OVER],
+    [GameState.MENU, GameState.PLAYING], // a game always starts with a puzzle level
+    [GameState.PUZZLE, GameState.PAUSED], // puzzles are timed by the server
+    [GameState.PLAYING, GameState.GAME_OVER], // a bonus round can never lose the game
   ])('rejects invalid transition %s -> %s', (from, to) => {
     const sm = new GameStateManager();
     sm.state = from;
@@ -63,9 +65,14 @@ describe('GameStateManager (state pattern)', () => {
     expect(sm.state).toBe(from);
   });
 
-  test('simulation only runs while playing or between waves', () => {
+  test('combat simulation only runs in the bonus round and on banners', () => {
     const sm = new GameStateManager();
     expect(sm.isSimulating).toBe(false);
+    sm.transition(GameState.WAVE_TRANSITION);
+    expect(sm.isSimulating).toBe(true);
+    sm.transition(GameState.PUZZLE);
+    expect(sm.isSimulating).toBe(false);
+    sm.transition(GameState.WAVE_TRANSITION);
     sm.transition(GameState.PLAYING);
     expect(sm.isSimulating).toBe(true);
     sm.transition(GameState.PAUSED);

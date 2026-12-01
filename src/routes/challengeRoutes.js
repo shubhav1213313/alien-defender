@@ -3,19 +3,19 @@ const { rateLimit } = require('express-rate-limit');
 const { createChallengeController } = require('../controllers/challengeController');
 const { asyncHandler } = require('./asyncHandler');
 
-// Knowledge Challenge endpoints (kind = wave | bonus | special):
-//   GET  /api/challenges/rules?kind=K&wave=N  rules + reward preview
+// Banana puzzle challenge endpoints (kind = level | boss):
+//   GET  /api/challenges/rules?kind=K&wave=N&difficulty=D  rules + preview
 //   POST /api/challenges                { kind, wave, difficulty?, gameSessionId? }
 //   GET  /api/challenges/:id            challenge progress
 //   GET  /api/challenges/:id/question   current puzzle (no solution)
 //   POST /api/challenges/:id/answer     { questionIndex, answer }
-//   POST /api/challenges/:id/hint       once per question (not on special puzzles)
-//   POST /api/challenges/:id/claim      rewards, once per challenge
+//   POST /api/challenges/:id/hint       limited hints per level (none for level 5 / boss)
+//   POST /api/challenges/:id/claim      result + rewards, once per challenge
 function createChallengeRouter(service, { limitCreation = true, scores } = {}) {
   const router = express.Router();
   const c = createChallengeController(service, { scores });
 
-  // Each challenge causes up to two external Banana API calls, so creating
+  // Each challenge causes up to 12 external Banana API calls, so creating
   // challenges is rate limited per client.
   const createLimiter = limitCreation
     ? rateLimit({ windowMs: 60 * 1000, limit: 20, standardHeaders: 'draft-7', legacyHeaders: false,

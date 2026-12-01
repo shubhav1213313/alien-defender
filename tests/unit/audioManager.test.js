@@ -89,7 +89,8 @@ describe('AudioManager', () => {
       ['ability:activated', {}, 'ability'],
       ['ability:blocked', {}, 'denied'],
       ['ability:unlocked', {}, 'unlock'],
-      ['special:offer', {}, 'offer'],
+      ['arena:open', { kind: 'level', wave: 1 }, 'waveStart'],
+      ['arena:rewards', { reward: { passed: true } }, 'waveClear'],
       ['quiz:answer', { correct: true }, 'correct'],
       ['quiz:answer', { correct: false }, 'wrong'],
       ['boss:spawn', {}, 'bossWarning'],
@@ -138,18 +139,19 @@ describe('AudioManager', () => {
     expect(() => blocked.toggleMute()).not.toThrow();
   });
 
-  test('music follows the game: menu, battle, calm quiz, boss, ducked when paused', () => {
+  test('music follows the game: menu, calm puzzles, battle bonus rounds, boss puzzle battle, ducked when paused', () => {
     const { audio, bus } = setup();
     expect(audio.mood).toBe('menu');
-    bus.emit('state:change', { to: 'playing' });
-    expect(audio.mood).toBe('battle');
-    bus.emit('state:change', { to: 'quiz' });
+    bus.emit('state:change', { to: 'puzzle' });
     expect(audio.mood).toBe('calm');
     bus.emit('state:change', { to: 'playing' });
-    bus.emit('boss:spawn', {});
-    expect(audio.mood).toBe('boss');
+    expect(audio.mood).toBe('battle');
     bus.emit('state:change', { to: 'paused' });
     expect(audio.ducked).toBe(true);
+    bus.emit('state:change', { to: 'puzzle' });
+    bus.emit('boss:spawn', {});
+    expect(audio.mood).toBe('boss');
+    expect(audio.ducked).toBe(false);
     bus.emit('boss:defeated', {});
     bus.emit('state:change', { to: 'victory' });
     expect(audio.mood).toBe('menu');

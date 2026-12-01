@@ -1,6 +1,7 @@
 import { EarthRenderer, EARTH } from '../../public/js/game/EarthRenderer.js';
 import { GameEngine } from '../../public/js/game/GameEngine.js';
 import { WORLD_WIDTH, WORLD_HEIGHT } from '../../public/js/game/constants.js';
+import { skipBanner, startBonusRound } from '../helpers/engineHelpers.js';
 
 // Records canvas calls so drawing can be checked without a browser.
 function recordingContext() {
@@ -62,18 +63,20 @@ describe('Engine visuals', () => {
     expect(calls.some((c) => c[0] === 'arc' && c[3] === EARTH.radius)).toBe(true);
   });
 
-  test('an alien reaching Earth makes the shield flicker for a moment', () => {
+  test('a wrong puzzle answer makes the shield flicker for a moment and costs a life', () => {
     const { engine } = engineWithRecorder();
     engine.startGame();
-    engine.damageEarth(10);
+    skipBanner(engine);
+    engine.onPuzzleAnswer({ correct: false, livesLeft: 2 });
+    expect(engine.earth.lives).toBe(2);
     expect(engine.earthHitFlash).toBeGreaterThan(0);
     engine.update(1);
     expect(engine.earthHitFlash).toBe(0);
   });
 
-  test('a red danger vignette appears only when the hull is low', () => {
+  test('a red danger vignette appears only when the hull is low (bonus round)', () => {
     const { engine, calls } = engineWithRecorder();
-    engine.startGame();
+    startBonusRound(engine);
     const vignettes = () => calls.filter((c) => c[0] === 'fillRect').length;
     engine.render();
     const healthy = vignettes();

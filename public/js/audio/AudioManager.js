@@ -217,11 +217,12 @@ export class AudioManager {
     bus.on('player:damaged', () => this.play('hit'));
     bus.on('earth:damaged', () => this.play('earth'));
     bus.on('wave:start', () => this.play('waveStart'));
+    bus.on('arena:open', () => this.play('waveStart')); // a puzzle level begins
     bus.on('wave:complete', () => this.play('waveClear'));
+    bus.on('arena:rewards', ({ reward }) => { if (reward.passed) this.play('waveClear'); });
     bus.on('ability:activated', () => this.play('ability'));
     bus.on('ability:blocked', () => this.play('denied'));
     bus.on('ability:unlocked', () => this.play('unlock'));
-    bus.on('special:offer', () => this.play('offer'));
     bus.on('quiz:answer', ({ correct }) => this.play(correct ? 'correct' : 'wrong'));
     bus.on('boss:spawn', () => { this.bossActive = true; this.play('bossWarning'); this.updateMood(); });
     bus.on('boss:phase', () => this.play('bossWarning'));
@@ -244,8 +245,8 @@ export class AudioManager {
   updateMood() {
     const s = this.state;
     let mood = 'menu';
-    if (s === 'playing' || s === 'waveTransition' || s === 'paused') mood = this.bossActive ? 'boss' : 'battle';
-    else if (s === 'quiz') mood = 'calm';
+    if (s === 'playing' || s === 'waveTransition' || s === 'paused') mood = 'battle';
+    else if (s === 'puzzle') mood = this.bossActive ? 'boss' : 'calm'; // the Mothership battle is a puzzle battle
     this.setMood(mood);
   }
 
@@ -313,7 +314,6 @@ const SOUND_EFFECTS = {
   },
   denied: (a) => a.tone({ type: 'square', from: 140, duration: 0.18, volume: 0.15 }),
   unlock: (a) => [523, 659, 784, 1047].forEach((f, i) => a.tone({ type: 'square', from: f, start: i * 0.1, duration: 0.3, volume: 0.15 })),
-  offer: (a) => [988, 1319].forEach((f, i) => a.tone({ type: 'sine', from: f, start: i * 0.12, duration: 0.2, volume: 0.25 })),
   correct: (a) => [659, 988].forEach((f, i) => a.tone({ type: 'triangle', from: f, start: i * 0.1, duration: 0.22, volume: 0.28 })),
   wrong: (a) => a.tone({ type: 'sawtooth', from: 220, to: 110, duration: 0.35, volume: 0.2 }),
   bossWarning: (a) => [0, 0.45].forEach((s) => a.tone({ type: 'sawtooth', from: 440, to: 220, start: s, duration: 0.4, volume: 0.22 })),

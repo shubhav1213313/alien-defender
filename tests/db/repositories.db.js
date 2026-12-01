@@ -107,14 +107,16 @@ describe('GameRepository + QuizAttemptRepository + AchievementRepository', () =>
     expect((await repos.games.leaderboard({ difficulty: 'hard', limit: 10 })).map((r) => r.username)).toEqual(['rival']);
   });
 
-  test('quiz totals per session and per user', async () => {
+  test('puzzle totals per session and per user', async () => {
     const s = await repos.games.startSession(userId, 'normal');
-    await repos.quizAttempts.record({ userId, gameSessionId: s, kind: 'wave', wave: 1, difficulty: 'easy', correct: 2, total: 2 });
-    await repos.quizAttempts.record({ userId, gameSessionId: s, kind: 'special', wave: 2, difficulty: 'hard', correct: 1, total: 1 });
-    await repos.quizAttempts.record({ userId, gameSessionId: s, kind: 'bonus', wave: 5, difficulty: 'hard', correct: 2, total: 2 });
+    await repos.quizAttempts.record({ userId, gameSessionId: s, kind: 'level', wave: 1, difficulty: 'normal', correct: 10, total: 10, bestStreak: 10, points: 4200 });
+    await repos.quizAttempts.record({ userId, gameSessionId: s, kind: 'level', wave: 2, difficulty: 'normal', correct: 8, total: 10, bestStreak: 6, points: 3100 });
+    await repos.quizAttempts.record({ userId, gameSessionId: s, kind: 'boss', wave: 5, difficulty: 'hard', correct: 10, total: 10, bestStreak: 10, points: 9000 });
     await expect(repos.quizAttempts.record({ userId, gameSessionId: s, kind: 'upgradeBay', wave: 1, difficulty: 'easy', correct: 0, total: 2 })).rejects.toThrow();
-    expect(await repos.quizAttempts.totalsForSession(s)).toEqual({ correct: 5, total: 5 });
-    expect(await repos.quizAttempts.userTotals(userId)).toEqual({ correct: 5, total: 5, perfectCount: 2, legendaryCount: 1, specialSolved: 1 });
+    expect(await repos.quizAttempts.totalsForSession(s)).toEqual({ correct: 28, total: 30 });
+    expect(await repos.quizAttempts.userTotals(userId)).toEqual({
+      correct: 28, total: 30, bestStreak: 10, perfectLevels: 1, bossWins: 1, flawlessHardBoss: 1,
+    });
   });
 
   test('achievements unlock once (INSERT IGNORE)', async () => {

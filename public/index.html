@@ -33,21 +33,22 @@
       <section id="screen-menu" class="overlay" data-state="menu">
         <h2 class="title">ALIEN DEFENDER</h2>
         <p class="tagline">The Last Stand</p>
+        <p class="menu-concept">A Banana API puzzle campaign: solve live Banana puzzles to power Earth&rsquo;s defence cannon. Five levels of 10 puzzles, then the Mothership.</p>
         <p id="menu-welcome" class="menu-welcome"></p>
         <fieldset class="difficulty" aria-label="Difficulty">
           <legend>Difficulty</legend>
-          <label><input type="radio" name="difficulty" value="easy"><span><strong>Easy</strong><small>Slower aliens, sturdier Earth</small></span></label>
-          <label><input type="radio" name="difficulty" value="normal" checked><span><strong>Normal</strong><small>The intended challenge</small></span></label>
-          <label><input type="radio" name="difficulty" value="hard"><span><strong>Hard</strong><small>Faster, tougher, 1.5x score</small></span></label>
+          <label><input type="radio" name="difficulty" value="easy"><span><strong>Easy</strong><small>More time per puzzle (+25%)</small></span></label>
+          <label><input type="radio" name="difficulty" value="normal" checked><span><strong>Normal</strong><small>The intended time limits</small></span></label>
+          <label><input type="radio" name="difficulty" value="hard"><span><strong>Hard</strong><small>Less time per puzzle, 1.5x score</small></span></label>
         </fieldset>
-        <button id="btn-start" class="btn primary">Start Game</button>
+        <button id="btn-start" class="btn primary">Start Puzzle Campaign</button>
         <div class="menu-links">
           <button class="btn small" data-panel="leaderboard">Leaderboard</button>
           <button class="btn small" data-panel="profile" data-requires-login>Profile &amp; Trophies</button>
           <button class="btn small" data-panel="admin" data-requires-admin hidden>Admin Dashboard</button>
           <button class="btn small" data-panel="auth" data-guest-only>Log in / Register</button>
         </div>
-        <p class="controls">WASD / Arrows: move · Space: shoot · 1–5: abilities · P / Esc: pause · M: mute · Enter: start</p>
+        <p class="controls">Puzzles: 0–9 answer · H hint &nbsp;|&nbsp; Bonus rounds: WASD / Arrows move · Space shoot · 1–5 abilities · P / Esc pause &nbsp;|&nbsp; M mute · Enter start</p>
         <figure class="quote" data-quote="menu" aria-live="polite"></figure>
       </section>
 
@@ -57,18 +58,12 @@
         <button id="btn-quit" class="btn">Quit to Menu</button>
       </section>
 
-      <!-- Optional special puzzle invitation: clickable for 4 seconds during combat. -->
-      <button id="special-offer" class="special-offer" type="button" hidden disabled>
-        <strong>⚡ SPECIAL PUZZLE AVAILABLE!</strong>
-        <span>Solve one hard puzzle to unlock VOID STORM!</span>
-        <span class="offer-countdown" data-offer-countdown>4s</span>
-      </button>
-
-      <!-- Knowledge Challenge: opens automatically after waves 1-4, after the
-           boss (bonus), and when the special invitation is accepted. -->
-      <section id="screen-arena" class="overlay arena" data-state="quiz" hidden aria-labelledby="arena-title">
+      <!-- The Banana puzzle screen - the main game. It opens for every level
+           and for the Mothership; the canvas beside it shows the alien fleet. -->
+      <section id="screen-arena" class="overlay arena" data-state="puzzle" hidden aria-labelledby="arena-title">
         <div class="arena-panel">
-          <h2 id="arena-title" data-arena="title">Knowledge Challenge</h2>
+          <button class="btn small arena-quit" type="button" data-arena="quit">Quit to menu</button>
+          <h2 id="arena-title" data-arena="title">Banana Puzzle</h2>
           <p class="tagline" data-arena="subtitle"></p>
           <div data-arena="body" class="arena-body" aria-live="polite"></div>
         </div>

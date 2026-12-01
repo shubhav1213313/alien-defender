@@ -1,11 +1,11 @@
-const { describeChallenge, validWave, KINDS } = require('../services/arenaRules');
+const { describeChallenge, validWave, KINDS, DIFFICULTIES } = require('../services/arenaRules');
 const { ChallengeError } = require('../services/challengeService');
 
 // Translates HTTP requests into ChallengeService calls. Validation of the
 // request shape happens here; game rules live in the service.
 function parseKindAndWave(kindValue, waveValue) {
-  const kind = kindValue === undefined ? 'wave' : kindValue;
-  if (!Object.prototype.hasOwnProperty.call(KINDS, kind)) throw new ChallengeError('kind must be wave, bonus or special', 400);
+  const kind = kindValue === undefined ? 'level' : kindValue;
+  if (!KINDS.includes(kind)) throw new ChallengeError('kind must be level or boss', 400);
   const wave = Number(waveValue);
   if (!Number.isInteger(wave) || !validWave(kind, wave)) throw new ChallengeError(`wave must be valid for a ${kind} challenge`, 400);
   return { kind, wave };
@@ -37,7 +37,9 @@ function createChallengeController(service, { scores, logger = console } = {}) {
   return {
     rules(req, res) {
       const { kind, wave } = parseKindAndWave(req.query.kind, req.query.wave);
-      res.json({ success: true, data: describeChallenge(kind, wave) });
+      const difficulty = req.query.difficulty === undefined ? 'normal' : req.query.difficulty;
+      if (!DIFFICULTIES.includes(difficulty)) throw new ChallengeError('difficulty must be easy, normal or hard', 400);
+      res.json({ success: true, data: describeChallenge(kind, wave, difficulty) });
     },
 
     async create(req, res) {
@@ -81,6 +83,7 @@ function createChallengeController(service, { scores, logger = console } = {}) {
           await scores.recordArena({
             userId: arena.userId, gameSessionId: arena.gameSessionId, kind: reward.kind, wave: reward.wave,
             difficulty: reward.difficulty, correct: reward.correct, total: reward.total,
+            bestStreak: reward.bestStreak, points: reward.puzzlePoints,
           });
         } catch (err) {
           // Saving statistics must never cost the player their rewards.

@@ -20,7 +20,8 @@ export class GameRecorder {
     bus.on('game:over', (summary) => this.finish(summary));
     bus.on('game:victory', (summary) => this.finish(summary));
     bus.on('state:change', ({ from, to }) => {
-      if (to === 'menu' && from === 'paused' && this.gameSessionId) this.finish(engine.summary('abandoned'));
+      // Quitting from the pause menu or from a puzzle saves the game as abandoned.
+      if (to === 'menu' && (from === 'paused' || from === 'puzzle') && this.gameSessionId) this.finish(engine.summary('abandoned'));
     });
   }
 

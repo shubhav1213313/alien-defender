@@ -86,7 +86,7 @@ describe('PuzzleService fallback', () => {
     const service = new PuzzleService({ fetchPuzzle: async () => { throw new BananaApiError('fail', code); }, logger: quietLogger });
     await expect(service.getPuzzle()).rejects.toMatchObject({
       status: 503, expose: true, code: 'PUZZLE_API_UNAVAILABLE', reason: code,
-      message: expect.stringMatching(/Retry, or continue without the ability/),
+      message: expect.stringMatching(/Please retry in a moment/),
     });
     expect(service.lastStatus).toMatchObject({ source: 'banana', error: code });
   });

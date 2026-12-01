@@ -1,7 +1,7 @@
 {
   "name": "alienn-defender",
   "version": "0.1.0",
-  "description": "Alien Defender: The Last Stand - browser survival shooter with maths puzzles (CIS046-3 Software for Enterprise)",
+  "description": "Alien Defender: The Last Stand - a Banana API puzzle campaign with shooter bonus rounds (CIS046-3 Software for Enterprise)",
   "main": "src/server.js",
   "private": true,
   "scripts": {

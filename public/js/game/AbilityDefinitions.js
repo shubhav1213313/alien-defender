@@ -1,6 +1,7 @@
-// Special abilities unlocked by solving Banana puzzles.
-//   keys 1-4: solve BOTH puzzles of the compulsory quiz after waves 1-4
-//   key  5  : VOID STORM - solve the optional special puzzle during combat
+// Special abilities for the bonus rounds, unlocked by streaks of correct
+// Banana puzzle answers (the server decides, see src/services/arenaRules.js):
+//   3 in a row: Plasma Shield (1)   5: Hyper Blaster (2)   7: Triple Beam (3)
+//   9 in a row: EMP Shockwave (4)  10: VOID STORM (5)
 // Each ability has a different real effect, an energy cost (Knowledge
 // Energy, earned by correct answers), a cooldown and - for timed effects - a
 // duration shown on the HUD. apply(engine) performs the effect.

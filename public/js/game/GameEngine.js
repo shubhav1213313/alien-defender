@@ -8,30 +8,34 @@ import { EnemyFactory } from './EnemyFactory.js';
 import { WaveManager } from './WaveManager.js';
 import { ScoreManager } from './ScoreManager.js';
 import { getDifficulty } from './DifficultySettings.js';
-import { Boss } from './Boss.js';
 import { AbilityManager } from './AbilityManager.js';
 import { EarthRenderer } from './EarthRenderer.js';
+import { PuzzleScene, SCENE } from './PuzzleScene.js';
 
-const WAVE_BANNER_SECONDS = 2.5;
-const WAVE_CLEAR_BONUS = 500; // x wave number
-const FINAL_ARENA_WAVE = 5; // the challenge after the boss is a victory bonus
+const BANNER_SECONDS = 2.5;
+export const TOTAL_LEVELS = 5;
+export const EARTH_LIVES = 3;
+export const LEVEL_NAMES = Object.freeze({ 1: 'Cadet', 2: 'Pilot', 3: 'Captain', 4: 'Commander', 5: 'Earth Defender' });
+// The bonus shooter round after each passed level: short, and its kills are
+// worth half points - the Banana puzzles are the main game.
+export const BONUS_ROUND = Object.freeze({ seconds: 30, killPointFactor: 0.5 });
+// Stars earned in the level make the ship fire faster in its bonus round.
+export const FIRE_COOLDOWN_BY_STARS = Object.freeze([0.18, 0.16, 0.13, 0.1]);
 const ENERGY_TO_SCORE = 10; // leftover energy converts to points at the end
 
-// VOID STORM tuning: strong against waves, deliberately limited against the
-// boss (at most ~15 strikes x 2 damage over 6 s - a fraction of its health).
-export const VOID_STORM = Object.freeze({ interval: 0.4, targetsPerStrike: 3, damage: 3, bossDamage: 2 });
+// VOID STORM tuning (bonus rounds): lightning strikes random aliens.
+export const VOID_STORM = Object.freeze({ interval: 0.4, targetsPerStrike: 3, damage: 3 });
 
-// Optional special puzzle invitation: shown for 4 seconds, at most once per
-// wave (never during the boss fight), only until VOID STORM is unlocked.
-export const SPECIAL_OFFER = Object.freeze({ visibleSeconds: 4, chancePerWave: 0.6, earliest: 6, latest: 16, maxPerGame: 3 });
-
-// Owns the requestAnimationFrame loop and wires the game systems together.
-//   input -> update(dt) -> collision events -> score/wave/state changes -> render()
-// update() never touches the canvas, so the whole simulation can be driven
-// from Jest by calling update() with a fixed dt.
+// Owns the requestAnimationFrame loop and the game flow:
+//   LEVEL n banner -> PUZZLE (10 live Banana puzzles, run by the puzzle
+//   screen and the server) -> BONUS ROUND banner -> 30 s shooter round ->
+//   LEVEL n+1 ... -> after level 5 the Mothership puzzle battle -> victory.
+// Three wrong answers in a level (Earth's 3 lives) end the game.
+// update() never touches the canvas, so the whole flow can be driven from
+// Jest by calling update() with a fixed dt.
 export class GameEngine {
   constructor({ canvas = null, input, bus = new EventBus(), rng = Math.random }) {
-    this.rng = rng; // injectable so tests can control special-offer timing
+    this.rng = rng;
     this.canvas = canvas;
     this.ctx = canvas ? canvas.getContext('2d') : null;
     this.input = input;
@@ -42,6 +46,10 @@ export class GameEngine {
     this.scoreManager = new ScoreManager(bus);
     this.waves = new WaveManager({ bus, spawn: (type, x, y) => this.spawnEnemy(type, x, y) });
     this.abilities = new AbilityManager(bus);
+    this.scene = new PuzzleScene({
+      createEnemy: (type, x, y) => this.enemyFactory.create(type, x, y),
+      particles: this.particles,
+    });
     // Three parallax layers: far stars drift slowly, near stars quickly.
     const tints = ['#9ff6ff', '#ffffff', '#ffc2fb', '#c9d6ff'];
     this.stars = Array.from({ length: 120 }, () => {
@@ -77,67 +85,55 @@ export class GameEngine {
   resetWorld(difficulty) {
     this.difficulty = difficulty;
     this.enemyFactory = new EnemyFactory({ modifiers: difficulty.enemyModifiers });
-    this.scoreManager.reset(difficulty.scoreMultiplier);
+    this.scoreManager.reset(difficulty.scoreMultiplier, BONUS_ROUND.killPointFactor);
     this.waves.reset(difficulty.spawnInterval);
     this.player = new Player();
-    this.earth = { shield: difficulty.earthShield, maxShield: difficulty.earthShield };
+    this.earth = { lives: EARTH_LIVES, maxLives: EARTH_LIVES };
     this.projectiles = [];
     this.enemies = [];
     this.particles.clear();
+    this.scene.clear();
     this.damageFlash = 0;
     this.elapsed = 0;
     this.banner = null;
     this.transitionTimer = 0;
+    this.pendingStage = null; // what starts when the banner ends: 'puzzle' | 'bonus' | 'boss'
     this.resumeState = GameState.PLAYING;
-    this.boss = null;
-    this.pendingBoss = false;
-    this.pendingRetry = false; // a failed wave is replayed after its banner
-    this.alert = null; // short centre-screen message, e.g. "PHASE 2"
+    this.level = 0;
+    this.bonus = null; // { remaining, level, killsAtStart } during a bonus round
+    this.alert = null;
     this.abilities.reset();
     this.stunTimer = 0; // EMP Shockwave: aliens frozen while > 0
     this.shockwaves = [];
-    this.voidStorm = null; // { remaining, strikeTimer } while VOID STORM rages
-    this.bolts = []; // lightning bolts being drawn
-    this.arena = null; // { kind, wave } while a Knowledge Challenge is open
-    this.appliedArenaIds = new Set(); // guards against applying rewards twice
-    // Optional special puzzle invitation (see updateSpecialOffer).
-    this.specialOffer = null; // { remaining } while the 4-second invitation shows
-    this.specialOfferAt = null; // combat time in this wave when the next offer appears
-    this.specialOffersMade = 0;
+    this.voidStorm = null;
+    this.bolts = [];
+    this.arena = null; // { kind, wave } while a Banana puzzle challenge is open
+    this.lastReward = null; // the server's result for the current challenge
+    this.appliedArenaIds = new Set(); // guards against applying results twice
     this.stats = {
       enemiesDestroyed: 0, shotsFired: 0, shotsHit: 0, wavesCleared: 0, bossDefeated: false,
-      arenaCorrect: 0, arenaQuestions: 0, abilitiesUsed: 0, achievements: [], energyBonus: 0,
+      arenaCorrect: 0, arenaQuestions: 0, bestStreak: 0, levelStars: [], abilitiesUsed: 0, achievements: [], energyBonus: 0,
     };
   }
 
-  // Event-driven reactions. Other systems (HUD, audio, achievements) can
+  // Event-driven reactions. Other systems (HUD, audio, recorder) can
   // subscribe to the same events independently.
   registerEventHandlers() {
     const { bus } = this;
     bus.on('collision:playerHit', ({ damage }) => this.damagePlayer(damage));
     bus.on('collision:enemyHit', ({ projectile, enemy }) => this.hitEnemy(enemy, projectile.damage));
-    // Ramming the player destroys the alien (no points) and hurts the player.
-    // The boss survives a collision; ordinary aliens do not.
     bus.on('collision:playerRammed', ({ enemy, damage }) => {
-      if (!enemy.isBoss) {
-        enemy.alive = false;
-        this.particles.burst(enemy.x, enemy.y, { color: enemy.color, count: 24 });
-      }
+      enemy.alive = false;
+      this.particles.burst(enemy.x, enemy.y, { color: enemy.color, count: 24 });
       this.damagePlayer(damage);
     });
-    bus.on('boss:phase', ({ phase, boss }) => {
-      this.alert = { text: `PHASE ${phase}`, timer: 1.5 };
-      this.damageFlash = Math.max(this.damageFlash, 0.2);
-      this.particles.burst(boss.x, boss.y, { color: '#f72585', count: 80, speed: 380, life: 1 });
-    });
-    bus.on('enemy:escaped', ({ enemy }) => this.damageEarth(enemy.escapeDamage));
-    bus.on('wave:complete', ({ wave, isFinal }) => this.onWaveComplete(wave, isFinal));
-    bus.on('wave:failed', ({ wave, kills, required }) => this.onWaveFailed(wave, kills, required));
+    // The bonus round ends early once its wave is over.
+    bus.on('wave:complete', () => { if (this.bonus) this.endBonusRound('cleared'); });
+    bus.on('wave:failed', () => { if (this.bonus) this.endBonusRound('cleared'); });
   }
 
-  // ---- World interactions --------------------------------------------------
+  // ---- World interactions (bonus round) ------------------------------------
 
-  // Used by enemies to fire bullets into the world.
   spawnProjectile(projectile) {
     this.projectiles.push(projectile);
   }
@@ -158,34 +154,30 @@ export class GameEngine {
     this.particles.burst(enemy.x, enemy.y, { color: enemy.color, count: 26, speed: 260 });
     // ScoreManager listens for this event and awards (combo-scaled) points.
     this.bus.emit('enemy:destroyed', { enemy, type: enemy.type, points: enemy.points });
-    if (enemy.isBoss) this.onBossDefeated(enemy);
   }
 
-  // The engine is the "world" enemies see; `target` is who they aim at.
   get target() {
     return this.player;
   }
 
-  // ---- Special abilities ----------------------------------------------------
+  // ---- Special abilities (unlocked by answer streaks, used in bonus rounds)
 
   activateAbility(slot) {
-    if (!this.isActive) return { ok: false, reason: 'inactive' };
+    if (!this.bonus || !this.state.is(GameState.PLAYING)) return { ok: false, reason: 'inactive' };
     const result = this.abilities.activate(slot, this);
     if (result.ok) this.stats.abilitiesUsed += 1;
     return result;
   }
 
-  // EMP Shockwave: wipes alien bullets, damages every alien and stuns them.
-  empShockwave({ damage, bossDamage, stunSeconds }) {
+  empShockwave({ damage, stunSeconds }) {
     this.projectiles = this.projectiles.filter((p) => p.owner === 'player');
     this.shockwaves.push({ x: this.player.x, y: this.player.y, radius: 0, color: '#7bdff2' });
     this.stunTimer = Math.max(this.stunTimer, stunSeconds);
     for (const enemy of [...this.enemies]) {
-      if (enemy.alive) this.hitEnemy(enemy, enemy.isBoss ? bossDamage : damage, false);
+      if (enemy.alive) this.hitEnemy(enemy, damage, false);
     }
   }
 
-  // VOID STORM: lightning strikes random aliens for a few seconds.
   startVoidStorm(duration) {
     this.voidStorm = { remaining: duration, strikeTimer: 0 };
   }
@@ -196,18 +188,16 @@ export class GameEngine {
     this.voidStorm.strikeTimer -= dt;
     if (this.voidStorm.strikeTimer <= 0) {
       this.voidStorm.strikeTimer = VOID_STORM.interval;
-      const targets = this.enemies.filter((e) => e.alive && !(e.isBoss && e.isInvulnerable));
-      // Shuffle-pick up to N distinct targets.
+      const targets = this.enemies.filter((e) => e.alive);
       for (let i = 0; i < VOID_STORM.targetsPerStrike && targets.length; i += 1) {
         const enemy = targets.splice(Math.floor(Math.random() * targets.length), 1)[0];
         this.bolts.push({ x: enemy.x, y: enemy.y, life: 0.18 });
-        this.hitEnemy(enemy, enemy.isBoss ? VOID_STORM.bossDamage : VOID_STORM.damage, false);
+        this.hitEnemy(enemy, VOID_STORM.damage, false);
       }
     }
     if (this.voidStorm && this.voidStorm.remaining <= 0) this.voidStorm = null;
   }
 
-  // Plasma Shield destroys enemy bullets that touch the barrier.
   updatePlasmaShield() {
     if (!this.player.hasPlasmaShield) return;
     const { x, y } = this.player;
@@ -219,27 +209,10 @@ export class GameEngine {
     }
   }
 
-  spawnBoss() {
-    this.boss = new Boss({ x: WORLD_WIDTH / 2, y: -80, modifiers: this.difficulty.enemyModifiers });
-    this.enemies.push(this.boss);
-    this.bus.emit('boss:spawn', { maxHealth: this.boss.maxHealth });
-  }
-
-  onBossDefeated(boss) {
-    this.stats.bossDefeated = true;
-    // Spectacular chain of explosions; remaining escorts and bullets vanish.
-    for (let i = 0; i < 6; i += 1) {
-      this.particles.burst(boss.x + (Math.random() - 0.5) * boss.width, boss.y + (Math.random() - 0.5) * boss.height,
-        { color: ['#f72585', '#ffd166', '#7bdff2'][i % 3], count: 50, speed: 420, life: 1.4 });
-    }
-    for (const e of this.enemies) if (e !== boss) e.alive = false;
-    this.projectiles = this.projectiles.filter((p) => p.owner === 'player');
-    this.bus.emit('boss:defeated', { score: this.score });
-    this.onFinalBattleWon();
-  }
-
+  // In a bonus round a destroyed ship only ends the round early - the game
+  // itself is decided by the Banana puzzles.
   damagePlayer(baseAmount) {
-    if (!this.isActive) return;
+    if (!this.bonus || !this.isActive) return;
     const amount = baseAmount * this.difficulty.playerDamageTaken;
     const result = this.player.takeDamage(amount);
     if (result.ignored) return;
@@ -248,17 +221,8 @@ export class GameEngine {
     this.bus.emit('player:damaged', { ...result, health: this.player.health, shield: this.player.shield });
     if (this.player.isDead) {
       this.particles.burst(this.player.x, this.player.y, { color: '#ffb347', count: 60, speed: 320, life: 1.2 });
-      this.endGame('destroyed');
+      this.endBonusRound('destroyed');
     }
-  }
-
-  damageEarth(amount) {
-    if (!this.isActive) return;
-    this.earth.shield = Math.max(0, this.earth.shield - amount);
-    this.damageFlash = Math.max(this.damageFlash, 0.15);
-    this.earthHitFlash = 0.6; // the shield arc flickers
-    this.bus.emit('earth:damaged', { amount, shield: this.earth.shield });
-    if (this.earth.shield <= 0) this.endGame('earthFallen');
   }
 
   // ---- Flow control -------------------------------------------------------
@@ -267,121 +231,91 @@ export class GameEngine {
     return this.state.is(GameState.PLAYING) || this.state.is(GameState.WAVE_TRANSITION);
   }
 
-  // A new game can only start from the menu or an end screen. Returns false
-  // otherwise, e.g. Enter pressed mid-game or a key + button click both
-  // firing for the same press.
+  // A new game can only start from the menu or an end screen.
   startGame(difficultyId = 'normal') {
     const startable = [GameState.MENU, GameState.GAME_OVER, GameState.VICTORY];
     if (!startable.includes(this.state.state)) return false;
     this.resetWorld(getDifficulty(difficultyId));
-    this.state.transition(GameState.PLAYING);
     this.bus.emit('game:start', { difficulty: this.difficulty.id });
-    this.beginWaveTransition();
+    this.beginLevel(1);
     return true;
   }
 
-  // Shows the "WAVE N" banner, then launches the wave when the timer runs out.
-  beginWaveTransition() {
-    const next = this.waves.nextWave;
-    this.banner = { title: `WAVE ${this.waves.waveNumber + 1} STARTING`, subtitle: next.name };
-    this.transitionTimer = WAVE_BANNER_SECONDS;
+  showBanner(title, subtitle, pendingStage) {
+    this.banner = { title, subtitle };
+    this.transitionTimer = BANNER_SECONDS;
+    this.pendingStage = pendingStage;
     this.state.transition(GameState.WAVE_TRANSITION);
   }
 
-  // Waves 1-4 are followed by the COMPULSORY two-puzzle quiz; wave 5 by the boss.
-  onWaveComplete(wave, isFinal) {
-    this.stats.wavesCleared += 1;
-    this.scoreManager.addBonus(WAVE_CLEAR_BONUS * wave, 'wave');
-    this.cancelSpecialOffer();
-    if (isFinal) {
-      this.onAllWavesCleared();
-    } else {
-      this.openArena(wave);
-    }
+  beginLevel(level) {
+    this.level = level;
+    this.showBanner(`LEVEL ${level}`, `${LEVEL_NAMES[level]} · 10 Banana puzzles`, 'puzzle');
   }
 
-  // Every alien is gone but too few were destroyed: no bonus, no quiz -
-  // show the failure banner, then replay the same wave.
-  onWaveFailed(wave, kills, required) {
-    this.cancelSpecialOffer();
-    this.banner = { title: 'WAVE FAILED — NOT ENOUGH KILLS', subtitle: `Kills ${kills}/${required} · retrying Wave ${wave}` };
-    this.transitionTimer = WAVE_BANNER_SECONDS;
-    this.pendingRetry = true;
-    this.state.transition(GameState.WAVE_TRANSITION);
+  beginBoss() {
+    this.showBanner('WARNING', 'The Mothership - break its 10 shield layers', 'boss');
   }
 
-  // ---- Knowledge Challenges ------------------------------------------------
-  // The engine only pauses combat and announces 'arena:open'. The challenge
-  // UI runs the Banana puzzles via the server, then calls applyArenaRewards()
-  // and finishArena(). Combat cannot resume until finishArena() is called.
-  //   kind 'wave'    after waves 1-4 (compulsory)   -> next wave banner
-  //   kind 'bonus'   after the boss                 -> victory screen
-  //   kind 'special' optional, accepted mid-combat  -> straight back to combat
+  // Called when a banner finishes.
+  startPendingStage() {
+    const stage = this.pendingStage;
+    this.pendingStage = null;
+    this.banner = null;
+    if (stage === 'puzzle') this.openPuzzle('level', this.level);
+    else if (stage === 'boss') this.openPuzzle('boss', TOTAL_LEVELS);
+    else if (stage === 'bonus') this.startBonusRound();
+  }
 
-  openArena(wave, postBoss = false) {
-    const kind = postBoss ? 'bonus' : 'wave';
+  // ---- Banana puzzle challenges (the main game) -----------------------------
+  // The engine opens a challenge and announces 'arena:open'. The puzzle
+  // screen then runs the Banana puzzles through the server, reports each
+  // verdict with onPuzzleAnswer(), applies the server's result with
+  // applyArenaRewards() and finally calls finishArena().
+
+  openPuzzle(kind, wave) {
     this.arena = { kind, wave };
-    this.projectiles = []; // no stray bullets waiting when combat resumes
+    this.lastReward = null;
+    this.earth.lives = EARTH_LIVES;
+    this.projectiles = [];
+    this.enemies = [];
+    this.scene.setup(kind, wave);
     if (this.input) this.input.releaseAll();
-    this.state.transition(GameState.QUIZ);
-    this.bus.emit('arena:open', { kind, wave, postBoss, nextWave: postBoss ? null : wave + 1 });
+    this.state.transition(GameState.PUZZLE);
+    if (kind === 'boss') this.bus.emit('boss:spawn', { layers: 10 });
+    this.bus.emit('arena:open', { kind, wave, level: this.level });
   }
 
-  // Player clicked the invitation in time: pause combat for ONE puzzle.
-  acceptSpecialOffer() {
-    if (!this.specialOffer || !this.state.is(GameState.PLAYING)) return false;
-    this.specialOffer = null;
-    this.arena = { kind: 'special', wave: this.waves.waveNumber };
-    if (this.input) this.input.releaseAll();
-    this.state.transition(GameState.QUIZ);
-    this.bus.emit('special:accepted', {});
-    this.bus.emit('arena:open', { kind: 'special', wave: this.waves.waveNumber, postBoss: false, nextWave: null });
+  // The server's verdict for one puzzle: the scene shows it and Earth's
+  // lives follow the server's count.
+  onPuzzleAnswer({ correct, livesLeft }) {
+    if (!this.arena || !this.state.is(GameState.PUZZLE)) return false;
+    this.scene.onAnswer(correct);
+    if (Number.isInteger(livesLeft)) this.earth.lives = Math.max(0, Math.min(EARTH_LIVES, livesLeft));
+    if (!correct) {
+      this.earthHitFlash = 0.6;
+      this.damageFlash = Math.max(this.damageFlash, 0.15);
+      this.bus.emit('earth:damaged', { lives: this.earth.lives });
+    }
+    this.bus.emit('quiz:answer', { correct, livesLeft: this.earth.lives });
     return true;
   }
 
-  // Schedules and expires the optional "SPECIAL PUZZLE AVAILABLE" invitation.
-  // Called every simulated frame while a normal wave is being fought.
-  updateSpecialOffer(dt) {
-    if (this.specialOffer) {
-      this.specialOffer.remaining -= dt;
-      if (this.specialOffer.remaining <= 0) {
-        this.specialOffer = null;
-        this.bus.emit('special:expired', {});
-      }
-      return;
-    }
-    if (this.specialOfferAt === null || this.waves.combatTime < this.specialOfferAt) return;
-    this.specialOfferAt = null; // at most one invitation per wave
-    if (this.abilities.has('voidStorm') || this.specialOffersMade >= SPECIAL_OFFER.maxPerGame) return;
-    this.specialOffersMade += 1;
-    this.specialOffer = { remaining: SPECIAL_OFFER.visibleSeconds };
-    this.bus.emit('special:offer', { seconds: SPECIAL_OFFER.visibleSeconds, abilityName: 'VOID STORM' });
-  }
-
-  // Decides at the start of each wave whether (and when) to invite the player.
-  scheduleSpecialOffer() {
-    this.specialOfferAt = this.rng() < SPECIAL_OFFER.chancePerWave
-      ? SPECIAL_OFFER.earliest + this.rng() * (SPECIAL_OFFER.latest - SPECIAL_OFFER.earliest)
-      : null;
-  }
-
-  cancelSpecialOffer() {
-    this.specialOfferAt = null;
-    if (this.specialOffer) {
-      this.specialOffer = null;
-      this.bus.emit('special:expired', {});
-    }
-  }
-
-  // Applies server-calculated rewards once per challenge id.
+  // Applies a server-calculated result, once per challenge id.
   applyArenaRewards(arenaId, reward) {
-    if (!this.state.is(GameState.QUIZ) || !this.arena || this.appliedArenaIds.has(arenaId)) return false;
+    if (!this.state.is(GameState.PUZZLE) || !this.arena || this.appliedArenaIds.has(arenaId)) return false;
     this.appliedArenaIds.add(arenaId);
+    this.lastReward = reward;
     this.stats.arenaCorrect += reward.correct;
     this.stats.arenaQuestions += reward.total;
+    this.stats.bestStreak = Math.max(this.stats.bestStreak, reward.bestStreak || 0);
+    if (reward.kind === 'level' && reward.passed) {
+      this.stats.wavesCleared += 1;
+      this.stats.levelStars.push(reward.stars);
+    }
     if (reward.energy) this.abilities.addEnergy(reward.energy);
-    if (reward.ability) this.abilities.unlock(reward.ability.id);
-    if (reward.scoreBonus) this.scoreManager.addBonus(reward.scoreBonus, 'arena');
+    for (const ability of reward.abilities || []) this.abilities.unlock(ability.id);
+    if (reward.scoreBonus) this.scoreManager.addBonus(reward.scoreBonus, 'puzzles');
     for (const id of reward.achievements || []) {
       if (!this.stats.achievements.includes(id)) this.stats.achievements.push(id);
     }
@@ -389,37 +323,57 @@ export class GameEngine {
     return true;
   }
 
-  // Leaves the challenge. Works whether or not rewards were applied, so a
-  // failed quiz or an unavailable API can never trap the player.
+  // Leaves the challenge once its result was applied: a passed level leads
+  // to its bonus round, a passed boss battle to victory, anything else
+  // means Earth has fallen.
   finishArena() {
-    if (!this.state.is(GameState.QUIZ) || !this.arena) return false;
+    if (!this.state.is(GameState.PUZZLE) || !this.arena || !this.lastReward) return false;
     const { kind } = this.arena;
+    const reward = this.lastReward;
     this.arena = null;
-    this.bus.emit('arena:closed', { kind, postBoss: kind === 'bonus' });
-    if (kind === 'special') {
-      this.state.transition(GameState.PLAYING); // resume the same wave
-    } else if (kind === 'bonus') {
-      // Final performance score: leftover Knowledge Energy becomes points.
+    this.scene.clear();
+    this.bus.emit('arena:closed', { kind, passed: reward.passed });
+    if (!reward.passed) {
+      this.endGame('earthFallen');
+    } else if (kind === 'boss') {
+      this.stats.bossDefeated = true;
+      this.bus.emit('boss:defeated', { score: this.score });
       const energy = Math.floor(this.abilities.energy);
       if (energy > 0) this.stats.energyBonus = this.scoreManager.addBonus(energy * ENERGY_TO_SCORE, 'energy');
       this.endGame('victory');
     } else {
-      this.beginWaveTransition();
+      const stars = reward.stars || 0;
+      this.showBanner('BONUS ROUND', `${BONUS_ROUND.seconds} seconds · fire power ${'★'.repeat(stars)}${'☆'.repeat(3 - stars)}`, 'bonus');
     }
     return true;
   }
 
-  // After the fifth wave the Mothership arrives instead of a sixth wave.
-  onAllWavesCleared() {
-    this.banner = { title: 'WARNING', subtitle: 'Mothership approaching' };
-    this.transitionTimer = WAVE_BANNER_SECONDS;
-    this.pendingBoss = true;
-    this.state.transition(GameState.WAVE_TRANSITION);
+  // ---- Bonus round (the secondary shooter) ----------------------------------
+
+  startBonusRound() {
+    const stars = this.lastReward ? this.lastReward.stars || 0 : 0;
+    this.player = new Player();
+    this.player.fireCooldown = FIRE_COOLDOWN_BY_STARS[stars];
+    this.projectiles = [];
+    this.enemies = [];
+    this.bonus = { remaining: BONUS_ROUND.seconds, level: this.level, killsAtStart: this.stats.enemiesDestroyed };
+    this.state.transition(GameState.PLAYING);
+    this.waves.startWave(this.level);
+    this.bus.emit('bonus:start', { level: this.level, seconds: BONUS_ROUND.seconds });
   }
 
-  // Called once the boss is destroyed: the post-boss bonus challenge.
-  onFinalBattleWon() {
-    this.openArena(FINAL_ARENA_WAVE, true);
+  endBonusRound(reason) {
+    if (!this.bonus) return;
+    const kills = this.stats.enemiesDestroyed - this.bonus.killsAtStart;
+    this.bonus = null;
+    this.waves.stop();
+    this.enemies = [];
+    this.projectiles = [];
+    this.voidStorm = null;
+    this.stunTimer = 0;
+    this.bus.emit('bonus:end', { reason, kills });
+    if (this.level < TOTAL_LEVELS) this.beginLevel(this.level + 1);
+    else this.beginBoss();
   }
 
   endGame(reason) {
@@ -438,14 +392,18 @@ export class GameEngine {
       reason,
       difficulty: this.difficulty.id,
       score: this.score,
-      wave: this.waves.waveNumber,
+      wave: this.level, // level reached (stored as wave_reached)
       maxCombo: this.scoreManager.maxCombo,
       survivedSeconds: this.elapsed,
       ...this.stats,
+      stars: this.stats.levelStars.reduce((n, s) => n + s, 0),
+      levelStars: [...this.stats.levelStars],
       achievements: [...this.stats.achievements],
     };
   }
 
+  // Pausing is possible in the bonus round and on banners only - each
+  // puzzle's time is kept by the server.
   togglePause() {
     if (this.isActive) {
       this.resumeState = this.state.state;
@@ -457,7 +415,13 @@ export class GameEngine {
   }
 
   quitToMenu() {
-    this.state.tryTransition(GameState.MENU);
+    if (!this.state.tryTransition(GameState.MENU)) return false;
+    this.arena = null;
+    this.bonus = null;
+    this.scene.clear();
+    this.enemies = [];
+    this.projectiles = [];
+    return true;
   }
 
   // ---- Loop ---------------------------------------------------------------
@@ -480,14 +444,11 @@ export class GameEngine {
 
   update(dt) {
     this.updateStars(dt);
-    // Particles keep animating on end screens for a nicer explosion.
     this.particles.update(dt);
     this.damageFlash = Math.max(0, this.damageFlash - dt);
+    this.scene.update(dt); // the fleet beside the puzzle animates on its own
+    if (this.state.is(GameState.PUZZLE)) this.elapsed += dt;
     if (!this.state.isSimulating) return;
-    if (this.alert) {
-      this.alert.timer -= dt;
-      if (this.alert.timer <= 0) this.alert = null;
-    }
 
     this.elapsed += dt;
     this.scoreManager.update(dt);
@@ -497,6 +458,20 @@ export class GameEngine {
     this.shockwaves = this.shockwaves.filter((w) => w.radius < WORLD_WIDTH * 1.2);
     for (const bolt of this.bolts) bolt.life -= dt;
     this.bolts = this.bolts.filter((b) => b.life > 0);
+
+    if (this.bonus && this.state.is(GameState.PLAYING)) this.updateBonusCombat(dt);
+
+    if (this.state.is(GameState.WAVE_TRANSITION)) {
+      this.transitionTimer -= dt;
+      if (this.transitionTimer <= 0) this.startPendingStage();
+    } else if (this.state.is(GameState.PLAYING) && this.bonus) {
+      this.bonus.remaining -= dt;
+      if (this.bonus.remaining <= 0) this.endBonusRound('time');
+      else this.waves.update(dt, this.enemies.length);
+    }
+  }
+
+  updateBonusCombat(dt) {
     this.player.update(dt, this.input);
     if (this.input.isDown('fire')) {
       const shots = this.player.fire();
@@ -506,43 +481,17 @@ export class GameEngine {
         this.bus.emit('player:fire', { count: shots.length });
       }
     }
-
     // EMP stun freezes aliens (they neither move nor shoot); bullets fly on.
     if (this.stunTimer <= 0) for (const enemy of this.enemies) enemy.update(dt, this);
     for (const p of this.projectiles) p.update(dt);
     this.updatePlasmaShield();
     this.updateVoidStorm(dt);
-
     this.collisions.checkPlayerProjectiles(this.projectiles, this.enemies);
-    this.collisions.checkEnemyProjectiles(this.projectiles, this.player);
-    if (!this.player.isInvulnerable) this.collisions.checkEnemyContact(this.enemies, this.player);
-
-    // Remove spent bullets and dead enemies.
+    if (this.bonus) this.collisions.checkEnemyProjectiles(this.projectiles, this.player);
+    if (this.bonus && !this.player.isInvulnerable) this.collisions.checkEnemyContact(this.enemies, this.player);
+    // Aliens that slip past simply leave: Earth's lives depend on the puzzles.
     this.projectiles = this.projectiles.filter((p) => p.active);
     this.enemies = this.enemies.filter((e) => e.alive);
-
-    if (this.state.is(GameState.WAVE_TRANSITION)) {
-      this.transitionTimer -= dt;
-      if (this.transitionTimer <= 0) {
-        this.banner = null;
-        this.state.transition(GameState.PLAYING);
-        if (this.pendingBoss) {
-          this.pendingBoss = false;
-          this.spawnBoss();
-        } else if (this.pendingRetry) {
-          this.pendingRetry = false;
-          this.waves.retryWave();
-          this.scheduleSpecialOffer();
-        } else {
-          this.waves.startNextWave();
-          this.scheduleSpecialOffer();
-        }
-      }
-    } else if (this.state.is(GameState.PLAYING)) {
-      if (!this.boss) this.updateSpecialOffer(dt);
-      // The offer may have been accepted from the UI during this frame.
-      if (this.state.is(GameState.PLAYING)) this.waves.update(dt, this.enemies.length);
-    }
   }
 
   updateStars(dt) {
@@ -564,17 +513,23 @@ export class GameEngine {
     const { ctx } = this;
     if (!ctx) return;
     this.drawSpace(ctx);
-    // Earth is always on screen - behind the menu title too.
+    // Earth is always on screen; its shield arc shows the lives left.
     this.earthView.draw(ctx, {
-      shieldRatio: this.earth.shield / this.earth.maxShield,
+      shieldRatio: this.earth.lives / this.earth.maxLives,
       hitFlash: this.earthHitFlash,
       time: this.clock,
     });
 
-    if (!this.state.is(GameState.MENU)) {
+    if (this.state.is(GameState.PUZZLE)) {
+      // The puzzle panel covers the left of the canvas; the story strip
+      // (fleet or Mothership) and its HUD are drawn on the right.
+      this.scene.draw(ctx);
+      this.particles.draw(ctx);
+      this.drawPuzzleHud(ctx);
+    } else if (!this.state.is(GameState.MENU)) {
       for (const enemy of this.enemies) enemy.draw(ctx);
       for (const p of this.projectiles) p.draw(ctx);
-      if (!this.player.isDead) this.player.draw(ctx);
+      if (this.bonus && !this.player.isDead) this.player.draw(ctx);
       this.particles.draw(ctx);
       this.drawShockwaves(ctx);
       this.drawBolts(ctx);
@@ -587,13 +542,12 @@ export class GameEngine {
         ctx.fillRect(0, 0, WORLD_WIDTH, WORLD_HEIGHT);
       }
       this.drawHud(ctx);
-      this.drawAbilityBar(ctx);
-      if (this.boss && this.boss.alive) this.drawBossBar(ctx);
+      if (this.bonus) this.drawAbilityBar(ctx);
       if (this.banner) this.drawBanner(ctx);
       if (this.alert) this.drawAlert(ctx);
     }
 
-    if (this.isActive && this.player.health / this.player.maxHealth < 0.35) this.drawDangerVignette(ctx);
+    if (this.bonus && this.isActive && this.player.health / this.player.maxHealth < 0.35) this.drawDangerVignette(ctx);
     if (this.damageFlash > 0) {
       ctx.fillStyle = `rgba(255, 40, 70, ${this.damageFlash * 1.2})`;
       ctx.fillRect(0, 0, WORLD_WIDTH, WORLD_HEIGHT);
@@ -632,7 +586,43 @@ export class GameEngine {
     ctx.fillRect(0, 0, WORLD_WIDTH, WORLD_HEIGHT);
   }
 
+  // Score, Earth's lives and the stage, above the fleet next to the puzzle.
+  drawPuzzleHud(ctx) {
+    const x = SCENE.left + SCENE.width / 2;
+    ctx.save();
+    ctx.textAlign = 'center';
+    ctx.fillStyle = '#9fb3d9';
+    ctx.font = '13px Orbitron, Segoe UI, sans-serif';
+    const stage = this.scene.kind === 'boss' ? 'MOTHERSHIP' : `LEVEL ${this.level}/${TOTAL_LEVELS} · ${(LEVEL_NAMES[this.level] || '').toUpperCase()}`;
+    ctx.fillText(stage, x, 26);
+    ctx.fillStyle = '#e6f1ff';
+    ctx.font = 'bold 20px Orbitron, Segoe UI, sans-serif';
+    ctx.fillText(`SCORE ${this.score.toLocaleString()}`, x, 52);
+    ctx.font = '14px Orbitron, Segoe UI, sans-serif';
+    ctx.fillStyle = this.earth.lives > 1 ? '#7bdff2' : '#ff4d6d';
+    ctx.fillText(`EARTH SHIELD ${'♥'.repeat(this.earth.lives)}${'♡'.repeat(this.earth.maxLives - this.earth.lives)}`, x, 76);
+    ctx.fillStyle = '#9fb3d9';
+    ctx.fillText(this.scene.kind === 'boss' ? `SHIELD LAYERS ${this.scene.layers}/10` : `ALIEN FLEET ${this.scene.aliensLeft}/10`, x, 98);
+    ctx.restore();
+  }
+
+  // HUD for the bonus round (and the score on banners).
   drawHud(ctx) {
+    ctx.textAlign = 'right';
+    ctx.fillStyle = '#e6f1ff';
+    ctx.font = 'bold 20px Orbitron, Segoe UI, sans-serif';
+    ctx.fillText(`SCORE ${this.score.toLocaleString()}`, WORLD_WIDTH - 16, 34);
+    if (!this.bonus) {
+      ctx.textAlign = 'left';
+      return;
+    }
+    const { combo, multiplier } = this.scoreManager;
+    if (combo > 1) {
+      ctx.fillStyle = multiplier > 1 ? '#ffd166' : '#9fb3d9';
+      ctx.font = 'bold 15px Orbitron, Segoe UI, sans-serif';
+      ctx.fillText(`COMBO ${combo}  x${multiplier.toFixed(1)}`, WORLD_WIDTH - 16, 56);
+    }
+    ctx.textAlign = 'left';
     const bar = (x, y, label, value, max, color) => {
       ctx.fillStyle = 'rgba(255,255,255,0.12)';
       ctx.fillRect(x, y, 180, 10);
@@ -644,34 +634,19 @@ export class GameEngine {
     };
     bar(16, 26, 'HULL', this.player.health, this.player.maxHealth, '#39f3c4');
     bar(16, 56, 'SHIELD', this.player.shield, this.player.maxShield, '#50aaff');
-    bar(16, 86, 'EARTH', this.earth.shield, this.earth.maxShield, '#7bdff2');
 
-    ctx.textAlign = 'right';
-    ctx.fillStyle = '#e6f1ff';
-    ctx.font = 'bold 20px Orbitron, Segoe UI, sans-serif';
-    ctx.fillText(`SCORE ${this.score.toLocaleString()}`, WORLD_WIDTH - 16, 34);
-    const { combo, multiplier } = this.scoreManager;
-    if (combo > 1) {
-      ctx.fillStyle = multiplier > 1 ? '#ffd166' : '#9fb3d9';
-      ctx.font = 'bold 15px Orbitron, Segoe UI, sans-serif';
-      ctx.fillText(`COMBO ${combo}  x${multiplier.toFixed(1)}`, WORLD_WIDTH - 16, 56);
-    }
-
-    // Wave counter and progress bar, centred at the top.
-    if (this.waves.waveNumber > 0) {
-      ctx.textAlign = 'center';
-      ctx.fillStyle = '#9fb3d9';
-      ctx.font = '13px Orbitron, Segoe UI, sans-serif';
-      ctx.fillText(`WAVE ${this.waves.waveNumber}/${this.waves.totalWaves} · ${this.difficulty.label.toUpperCase()}`, WORLD_WIDTH / 2, 22);
-      ctx.fillStyle = 'rgba(255,255,255,0.12)';
-      ctx.fillRect(WORLD_WIDTH / 2 - 100, 30, 200, 4);
-      ctx.fillStyle = '#c77dff';
-      ctx.fillRect(WORLD_WIDTH / 2 - 100, 30, 200 * this.waves.progress, 4);
-      const { kills, requiredKills, remaining, total } = this.waves;
-      ctx.fillStyle = '#e6f1ff';
-      ctx.font = '12px Orbitron, Segoe UI, sans-serif';
-      ctx.fillText(`KILLS: ${kills}/${requiredKills} REQUIRED · ALIENS LEFT: ${remaining}/${total}`, WORLD_WIDTH / 2, 50);
-    }
+    // Bonus round title and countdown, centred at the top.
+    ctx.textAlign = 'center';
+    ctx.fillStyle = '#ffd166';
+    ctx.font = 'bold 14px Orbitron, Segoe UI, sans-serif';
+    ctx.fillText(`BONUS ROUND ${this.bonus.level} · ${Math.ceil(this.bonus.remaining)}s`, WORLD_WIDTH / 2, 22);
+    ctx.fillStyle = 'rgba(255,255,255,0.12)';
+    ctx.fillRect(WORLD_WIDTH / 2 - 100, 30, 200, 4);
+    ctx.fillStyle = '#ffd166';
+    ctx.fillRect(WORLD_WIDTH / 2 - 100, 30, 200 * Math.max(0, this.bonus.remaining / BONUS_ROUND.seconds), 4);
+    ctx.fillStyle = '#9fb3d9';
+    ctx.font = '12px Orbitron, Segoe UI, sans-serif';
+    ctx.fillText('Bonus kills score half points - the puzzles decide the game', WORLD_WIDTH / 2, 50);
     ctx.textAlign = 'left';
   }
 
@@ -761,29 +736,9 @@ export class GameEngine {
           ctx.fillRect(x, y + 38, 48 * Math.min(1, active / (info.id === 'empShockwave' ? 2 : info.duration)), 2);
         }
       } else {
-        ctx.fillText(slot === 5 ? 'special' : 'locked', x + 8, y + 28);
+        ctx.fillText(`${[0, 3, 5, 7, 9, 10][slot]} in a row`, x + 3, y + 28);
       }
     }
-    ctx.restore();
-  }
-
-  drawBossBar(ctx) {
-    const { boss } = this;
-    const width = 420;
-    const x = (WORLD_WIDTH - width) / 2;
-    const y = 50;
-    ctx.save();
-    ctx.fillStyle = 'rgba(255,255,255,0.12)';
-    ctx.fillRect(x, y, width, 12);
-    ctx.fillStyle = ['#7209b7', '#b5179e', '#f72585'][boss.phase - 1];
-    ctx.fillRect(x, y, width * boss.healthRatio, 12);
-    // Phase markers at 67% and 33%.
-    ctx.fillStyle = '#e6f1ff';
-    ctx.fillRect(x + width / 3, y - 2, 2, 16);
-    ctx.fillRect(x + (width * 2) / 3, y - 2, 2, 16);
-    ctx.textAlign = 'center';
-    ctx.font = 'bold 13px Orbitron, Segoe UI, sans-serif';
-    ctx.fillText(`MOTHERSHIP · PHASE ${boss.phase}/3`, WORLD_WIDTH / 2, y - 6);
     ctx.restore();
   }
 
@@ -800,7 +755,7 @@ export class GameEngine {
   }
 
   drawBanner(ctx) {
-    const fade = Math.min(1, this.transitionTimer / 0.5, (WAVE_BANNER_SECONDS - this.transitionTimer) / 0.3);
+    const fade = Math.min(1, this.transitionTimer / 0.5, (BANNER_SECONDS - this.transitionTimer) / 0.3);
     ctx.save();
     ctx.globalAlpha = Math.max(0, fade);
     ctx.textAlign = 'center';

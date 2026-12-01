@@ -32,12 +32,15 @@ const result = (overrides = {}) => ({
 
 const VICTORY = result({ outcome: 'victory', score: 98000, waveReached: 5, wavesCleared: 5, enemiesDestroyed: 120, maxCombo: 30, shotsFired: 3000, shotsHit: 1400, bossDefeated: true });
 
-async function playArena(agent, gameSessionId, { kind = 'wave', wave = 4, difficulty = 'normal', correct = 2 } = {}) {
+// Plays a whole level (or the boss): the first `correct` answers are right,
+// the rest wrong, until the server says the challenge is over.
+async function playArena(agent, gameSessionId, { kind = 'level', wave = 1, difficulty = 'normal', correct = 10 } = {}) {
   const { body } = await agent.post('/api/challenges').send({ kind, wave, difficulty, gameSessionId }).expect(201);
   const id = body.data.arenaId;
-  for (let i = 0; i < body.data.totalQuestions; i += 1) {
+  for (let i = 0; ; i += 1) {
     await agent.get(`/api/challenges/${id}/question`).expect(200);
-    await agent.post(`/api/challenges/${id}/answer`).send({ questionIndex: i, answer: i < correct ? SOLUTION : 0 }).expect(200);
+    const a = await agent.post(`/api/challenges/${id}/answer`).send({ questionIndex: i, answer: i < correct ? SOLUTION : 0 }).expect(200);
+    if (a.body.data.completed) break;
   }
   return agent.post(`/api/challenges/${id}/claim`).expect(200);
 }
@@ -126,19 +129,21 @@ describe('Arena results are recorded by the server', () => {
     const agent = await player(app);
     const { body } = await agent.post('/api/games').send({ difficulty: 'normal' });
     const gameSessionId = body.data.gameSessionId;
-    await playArena(agent, gameSessionId, { correct: 1 });
+    await playArena(agent, gameSessionId, { correct: 8 });
     advance(300);
-    const res = await agent.post(`/api/games/${gameSessionId}/result`).send({ ...result(), arenaCorrect: 20, arenaQuestions: 20 });
-    expect(res.body.data).toMatchObject({ arenaCorrect: 1, arenaQuestions: 2 });
-    expect(repositories.data.quiz[0]).toMatchObject({ userId: 1, gameSessionId, kind: 'wave', correct: 1, total: 2 });
+    const res = await agent.post(`/api/games/${gameSessionId}/result`).send({ ...result(), arenaCorrect: 50, arenaQuestions: 50 });
+    expect(res.body.data).toMatchObject({ arenaCorrect: 8, arenaQuestions: 10 });
+    expect(repositories.data.quiz[0]).toMatchObject({ userId: 1, gameSessionId, kind: 'level', wave: 1, correct: 8, total: 10, bestStreak: 8 });
+    expect(repositories.data.quiz[0].points).toBeGreaterThan(0);
   });
 
   test("a linked challenge uses the SAVED game's difficulty, not the browser's", async () => {
     const { app } = setup();
     const agent = await player(app);
     const { body } = await agent.post('/api/games').send({ difficulty: 'easy' });
-    const res = await agent.post('/api/challenges').send({ kind: 'bonus', wave: 5, difficulty: 'hard', gameSessionId: body.data.gameSessionId });
+    const res = await agent.post('/api/challenges').send({ kind: 'boss', wave: 5, difficulty: 'hard', gameSessionId: body.data.gameSessionId });
     expect(res.body.data.difficulty).toBe('easy');
+    expect(res.body.data.timeLimitSeconds).toBe(38); // easy: 30 s x 1.25
   });
 
   test("an arena cannot be attached to someone else's game", async () => {
@@ -159,7 +164,7 @@ describe('Arena results are recorded by the server', () => {
     expect((await request(app).get(`/api/challenges/${body.data.arenaId}/question`)).status).toBe(404);
   });
 
-  test('guests can still play arenas (nothing is saved)', async () => {
+  test('guests can still play puzzle levels (nothing is saved)', async () => {
     const { app, repositories } = setup();
     const guest = request.agent(app);
     await playArena(guest, undefined);
@@ -173,11 +178,11 @@ describe('Achievements, profile and leaderboard', () => {
     const agent = await player(app);
     let { body } = await agent.post('/api/games').send({ difficulty: 'hard' });
     const first = body.data.gameSessionId;
-    await playArena(agent, first, { wave: 4, correct: 2 });
+    await playArena(agent, first, { wave: 1, correct: 10 });
     advance(600);
     const res = await agent.post(`/api/games/${first}/result`).send(VICTORY);
     const ids = res.body.data.newAchievements.map((a) => a.id).sort();
-    expect(ids).toEqual(['boss_slayer', 'combo_master', 'first_blood', 'first_victory', 'hard_victory', 'perfect_quiz', 'wave_survivor']);
+    expect(ids).toEqual(['boss_slayer', 'combo_master', 'first_blood', 'first_victory', 'hard_victory', 'perfect_quiz', 'storm_caller', 'wave_survivor']);
 
     ({ body } = await agent.post('/api/games').send({ difficulty: 'hard' }));
     advance(600);
@@ -194,32 +199,33 @@ describe('Achievements, profile and leaderboard', () => {
     expect(res.body.data.newAchievements).toEqual([]);
   });
 
-  test('Legendary Defender requires a server-recorded 2/2 Victory Bonus on a Hard game', async () => {
+  test('Legendary Defender requires a server-recorded flawless boss battle on a Hard game', async () => {
     const { app, advance } = setup();
     const agent = await player(app);
     const normal = (await agent.post('/api/games').send({ difficulty: 'normal' })).body.data.gameSessionId;
-    await playArena(agent, normal, { kind: 'bonus', wave: 5, difficulty: 'hard', correct: 2 }); // browser lies about difficulty
+    await playArena(agent, normal, { kind: 'boss', wave: 5, difficulty: 'hard', correct: 10 }); // browser lies about difficulty
     advance(600);
     let res = await agent.post(`/api/games/${normal}/result`).send(VICTORY);
     expect(res.body.data.newAchievements.map((a) => a.id)).not.toContain('legendary_defender');
 
     const hard = (await agent.post('/api/games').send({ difficulty: 'hard' })).body.data.gameSessionId;
-    await playArena(agent, hard, { kind: 'bonus', wave: 5, correct: 2 });
+    await playArena(agent, hard, { kind: 'boss', wave: 5, correct: 10 });
     advance(600);
     res = await agent.post(`/api/games/${hard}/result`).send(VICTORY);
     expect(res.body.data.newAchievements.map((a) => a.id)).toContain('legendary_defender');
   });
 
-  test('Storm Caller unlocks when the special puzzle is solved', async () => {
+  test('puzzle trophies come from server-recorded answers, not from the browser', async () => {
     const { app, advance } = setup();
     const agent = await player(app);
     const { body } = await agent.post('/api/games').send({ difficulty: 'normal' });
-    await playArena(agent, body.data.gameSessionId, { kind: 'special', wave: 2, correct: 1 });
+    await playArena(agent, body.data.gameSessionId, { wave: 2, correct: 7 });
     advance(300);
     const res = await agent.post(`/api/games/${body.data.gameSessionId}/result`).send(result());
     const ids = res.body.data.newAchievements.map((a) => a.id);
-    expect(ids).toContain('storm_caller');
-    expect(ids).not.toContain('perfect_quiz'); // one special puzzle is not a "perfect quiz"
+    expect(ids).toEqual(expect.arrayContaining(['first_blood', 'combo_master'])); // First Solve, Streak Master (7 in a row)
+    expect(ids).not.toContain('perfect_quiz'); // 7/10 is not a perfect level
+    expect(ids).not.toContain('storm_caller');
   });
 
   test('profile shows lifetime stats, recent games and the trophy showcase', async () => {
@@ -231,10 +237,10 @@ describe('Achievements, profile and leaderboard', () => {
       await agent.post(`/api/games/${body.data.gameSessionId}/result`).send(result({ score }));
     }
     const { body } = await agent.get('/api/profile').expect(200);
-    expect(body.data.stats).toMatchObject({ gamesPlayed: 2, highScore: 5000, enemiesDestroyed: 28, accuracy: 30 });
+    expect(body.data.stats).toMatchObject({ gamesPlayed: 2, highScore: 5000, enemiesDestroyed: 28, accuracy: 30, bestStreak: 0 });
     expect(body.data.recentScores.map((s) => s.score)).toEqual([5000, 1000]);
     expect(body.data.achievements).toHaveLength(11);
-    expect(body.data.achievements.find((a) => a.id === 'first_blood').unlocked).toBe(true);
+    expect(body.data.achievements.find((a) => a.id === 'first_blood').unlocked).toBe(false); // no puzzle solved yet
     expect(body.data.achievements.find((a) => a.id === 'boss_slayer').unlocked).toBe(false);
   });
 
