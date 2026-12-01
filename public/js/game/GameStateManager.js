@@ -1,27 +1,31 @@
 // State pattern (finite state machine) for the overall game flow.
 // Each state lists which states it may move to, so illegal jumps such as
 // MENU -> VICTORY are rejected instead of silently corrupting the game.
+//
+//   MENU -> banner (LEVEL 1) -> PUZZLE (10 Banana puzzles) -> banner
+//        -> PLAYING (30 s bonus shooter round) -> banner (LEVEL 2) -> ...
+//        -> PUZZLE (Mothership boss) -> VICTORY or GAME_OVER
 export const GameState = Object.freeze({
   MENU: 'menu',
-  PLAYING: 'playing',
+  PUZZLE: 'puzzle', // the main game: solving Banana puzzles
+  PLAYING: 'playing', // the short bonus shooter round between levels
   PAUSED: 'paused',
-  QUIZ: 'quiz',
-  WAVE_TRANSITION: 'waveTransition',
+  WAVE_TRANSITION: 'waveTransition', // banner between stages
   GAME_OVER: 'gameOver',
   VICTORY: 'victory',
 });
 
-const { MENU, PLAYING, PAUSED, QUIZ, WAVE_TRANSITION, GAME_OVER, VICTORY } = GameState;
+const { MENU, PUZZLE, PLAYING, PAUSED, WAVE_TRANSITION, GAME_OVER, VICTORY } = GameState;
 
 const TRANSITIONS = {
-  [MENU]: [PLAYING],
-  [PLAYING]: [PAUSED, QUIZ, WAVE_TRANSITION, GAME_OVER, VICTORY, MENU],
+  [MENU]: [WAVE_TRANSITION],
+  [WAVE_TRANSITION]: [PUZZLE, PLAYING, PAUSED, MENU],
+  // puzzle -> bonus-round banner, boss banner, game over (no lives left) or victory
+  [PUZZLE]: [WAVE_TRANSITION, GAME_OVER, VICTORY, MENU],
+  [PLAYING]: [PAUSED, WAVE_TRANSITION, MENU],
   [PAUSED]: [PLAYING, WAVE_TRANSITION, MENU], // resumes whichever state was paused
-  // quiz -> next wave banner (compulsory), victory (bonus) or back to combat (special)
-  [QUIZ]: [WAVE_TRANSITION, VICTORY, PLAYING, MENU],
-  [WAVE_TRANSITION]: [PLAYING, QUIZ, PAUSED, GAME_OVER, MENU],
-  [GAME_OVER]: [PLAYING, MENU],
-  [VICTORY]: [PLAYING, MENU],
+  [GAME_OVER]: [WAVE_TRANSITION, MENU],
+  [VICTORY]: [WAVE_TRANSITION, MENU],
 };
 
 export class GameStateManager {
@@ -56,7 +60,7 @@ export class GameStateManager {
     return this.canTransition(to) ? this.transition(to) : false;
   }
 
-  // Should the world simulation (movement, enemies, bullets) advance?
+  // Should the combat simulation (movement, enemies, bullets) advance?
   get isSimulating() {
     return this.state === PLAYING || this.state === WAVE_TRANSITION;
   }

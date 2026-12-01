@@ -1,11 +1,10 @@
 const crypto = require('crypto');
-const { KINDS, DIFFICULTIES, validWave, calculateRewards } = require('./arenaRules');
-const { fixedQuestionsFor, FIXED_SOURCE } = require('./fixedQuizQuestions');
+const { KINDS, DIFFICULTIES, validWave, rulesFor, pointsForAnswer, isFinished, isPassed, calculateRewards } = require('./arenaRules');
 
 // Seconds of network grace allowed on top of the visible time limit.
 const SUBMIT_GRACE_SECONDS = 3;
 // Extra Banana fetches allowed when the API repeats a puzzle already used in
-// the same challenge, before giving up with a 503 (Retry / Continue).
+// the same challenge, before giving up with a 503 (Retry).
 const DUPLICATE_REFETCHES = 3;
 
 class ChallengeError extends Error {
@@ -17,26 +16,32 @@ class ChallengeError extends Error {
   }
 }
 
-// Runs Knowledge Challenges. Correct answers never leave the server until
-// the player has submitted. Each question accepts exactly one scored
-// submission and rewards can be claimed exactly once.
+// Runs the Banana puzzle challenges (levels and the boss). The server is the
+// referee: it fetches every puzzle live from the Banana API, keeps the
+// solutions to itself, times each puzzle, and counts lives, streaks and
+// points. Each puzzle accepts exactly one answer and the result can be
+// claimed exactly once.
+//
+// While the player is solving one puzzle the next one is already being
+// fetched (prefetch), so the game does not wait for the API between puzzles.
 //
 // Challenges are kept in memory with a time-to-live (single game server);
 // results of logged-in players are stored in MySQL when claimed.
 class ChallengeService {
-  constructor({ puzzleProvider, now = () => Date.now(), ttlMs = 30 * 60 * 1000, idGenerator = () => crypto.randomUUID() }) {
+  constructor({ puzzleProvider, now = () => Date.now(), ttlMs = 30 * 60 * 1000, idGenerator = () => crypto.randomUUID(), prefetch = true }) {
     this.puzzles = puzzleProvider;
     this.now = now;
     this.ttlMs = ttlMs;
     this.newId = idGenerator;
+    this.prefetchEnabled = prefetch;
     this.arenas = new Map();
   }
 
   // userId / gameSessionId are set when a logged-in player starts the
   // challenge during a recorded game; guests' challenges have neither.
-  createArena({ kind = 'wave', wave, difficulty = 'normal', userId = null, gameSessionId = null }) {
-    if (!Object.prototype.hasOwnProperty.call(KINDS, kind)) throw new ChallengeError('kind must be wave, bonus or special', 400);
-    if (!Number.isInteger(wave) || !validWave(kind, wave)) throw new ChallengeError(`wave ${wave} is not valid for a ${kind} challenge`, 400);
+  createArena({ kind = 'level', wave, difficulty = 'normal', userId = null, gameSessionId = null }) {
+    if (!KINDS.includes(kind)) throw new ChallengeError('kind must be level or boss', 400);
+    if (!validWave(kind, wave)) throw new ChallengeError(`wave ${wave} is not valid for a ${kind} challenge`, 400);
     if (!DIFFICULTIES.includes(difficulty)) throw new ChallengeError('difficulty must be easy, normal or hard', 400);
     this.removeExpired();
     const arena = {
@@ -44,16 +49,23 @@ class ChallengeService {
       kind,
       wave,
       difficulty,
-      rules: KINDS[kind],
+      rules: rulesFor(kind, wave, difficulty),
       questions: [],
       currentIndex: 0,
       correctCount: 0,
+      wrongCount: 0,
+      streak: 0,
+      bestStreak: 0,
+      points: 0,
+      hintsUsed: 0,
+      prefetch: null,
       rewardsClaimed: false,
       createdAt: this.now(),
       userId,
       gameSessionId,
     };
     this.arenas.set(arena.id, arena);
+    this.prefetchNext(arena);
     return this.publicArena(arena);
   }
 
@@ -68,41 +80,59 @@ class ChallengeService {
   }
 
   isComplete(arena) {
-    return arena.currentIndex >= arena.rules.questions;
+    return isFinished(arena.rules, { answered: arena.currentIndex, correct: arena.correctCount, wrong: arena.wrongCount });
   }
 
   publicArena(arena) {
+    const completed = this.isComplete(arena);
     return {
       arenaId: arena.id,
       kind: arena.kind,
       wave: arena.wave,
+      name: arena.rules.name,
       difficulty: arena.difficulty,
       timeLimitSeconds: arena.rules.timeLimitSeconds,
-      hintsAllowed: arena.rules.hintsAllowed,
-      totalQuestions: arena.rules.questions,
+      maxQuestions: arena.rules.maxQuestions,
+      targetCorrect: arena.rules.targetCorrect,
+      lives: arena.rules.lives,
+      livesLeft: arena.rules.lives - arena.wrongCount,
+      hintsLeft: arena.rules.hints - arena.hintsUsed,
       answered: arena.currentIndex,
       correct: arena.correctCount,
-      completed: this.isComplete(arena),
+      wrong: arena.wrongCount,
+      streak: arena.streak,
+      points: arena.points,
+      completed,
+      passed: completed ? isPassed(arena.rules, { correct: arena.correctCount, wrong: arena.wrongCount }) : null,
       rewardsClaimed: arena.rewardsClaimed,
     };
   }
 
-  // Returns the current question. Waves 1-3 use the FIXED genuine Banana
-  // puzzles (cached from the API) in their fixed order; everything else
-  // fetches a live Banana puzzle the first time. Asking again returns the SAME question (no rerolling). If the
-  // API is down the error propagates (503) and nothing is stored, so Retry works.
+  // Starts fetching the next puzzle in the background. A failure is
+  // swallowed here; getQuestion() then fetches again and reports the error.
+  prefetchNext(arena) {
+    if (!this.prefetchEnabled || this.isComplete(arena) || arena.prefetch) return;
+    arena.prefetch = this.freshPuzzle(arena).catch(() => null);
+  }
+
+  // Returns the current puzzle. Asking again returns the SAME puzzle (no
+  // rerolling). If the API is down the error propagates (503) and nothing is
+  // stored, so Retry works.
   async getQuestion(id, requesterId = null) {
     const arena = this.getArena(id, requesterId);
-    if (this.isComplete(arena)) throw new ChallengeError('All questions have been answered', 409);
+    if (this.isComplete(arena)) throw new ChallengeError('This challenge is over', 409);
     const index = arena.currentIndex;
     if (!arena.questions[index]) {
-      const fixed = fixedQuestionsFor(arena.kind, arena.wave);
-      const question = fixed
-        ? { puzzleId: fixed[index].id, image: fixed[index].image, solution: fixed[index].solution, source: FIXED_SOURCE, latencyMs: null }
-        : await this.freshPuzzle(arena);
+      let puzzle = null;
+      if (arena.prefetch) {
+        const pending = arena.prefetch;
+        puzzle = await pending;
+        if (arena.prefetch === pending) arena.prefetch = null;
+      }
+      if (!puzzle) puzzle = await this.freshPuzzle(arena);
       // Another request may have stored a question while we were waiting.
       if (!arena.questions[index]) {
-        arena.questions[index] = { ...question, index, issuedAt: this.now(), answered: false, hintUsed: false };
+        arena.questions[index] = { ...puzzle, index, issuedAt: this.now(), answered: false, hintUsed: false };
       }
     }
     const q = arena.questions[index];
@@ -110,14 +140,19 @@ class ChallengeService {
       arenaId: arena.id,
       questionIndex: index,
       questionNumber: index + 1,
-      totalQuestions: arena.rules.questions,
-      puzzleId: q.puzzleId || null,
+      maxQuestions: arena.rules.maxQuestions,
+      targetCorrect: arena.rules.targetCorrect,
       image: q.image,
       source: q.source,
       latencyMs: q.latencyMs,
       timeLimitSeconds: arena.rules.timeLimitSeconds,
       secondsRemaining: Math.max(0, arena.rules.timeLimitSeconds - Math.floor((this.now() - q.issuedAt) / 1000)),
-      hintAvailable: arena.rules.hintsAllowed && !q.hintUsed,
+      hintAvailable: arena.hintsUsed < arena.rules.hints && !q.hintUsed,
+      hintsLeft: arena.rules.hints - arena.hintsUsed,
+      livesLeft: arena.rules.lives - arena.wrongCount,
+      correct: arena.correctCount,
+      streak: arena.streak,
+      points: arena.points,
     };
   }
 
@@ -128,20 +163,20 @@ class ChallengeService {
       const puzzle = await this.puzzles.getPuzzle();
       if (!used.has(puzzle.image)) return puzzle;
     }
-    const err = new ChallengeError('The Banana API kept repeating the same puzzle. Retry, or continue without the ability.', 503, 'PUZZLE_API_UNAVAILABLE');
+    const err = new ChallengeError('The Banana API kept repeating the same puzzle. Please retry.', 503, 'PUZZLE_API_UNAVAILABLE');
     err.expose = true; // safe message, shown to the player
     throw err;
   }
 
-  // One scored submission per question. `answer` null = time ran out.
+  // One scored submission per puzzle. `answer` null = time ran out.
   submitAnswer(id, { questionIndex, answer }, requesterId = null) {
     const arena = this.getArena(id, requesterId);
-    if (this.isComplete(arena)) throw new ChallengeError('All questions have been answered', 409);
+    if (this.isComplete(arena)) throw new ChallengeError('This challenge is over', 409);
     if (questionIndex !== arena.currentIndex) {
-      throw new ChallengeError('This question has already been answered', 409);
+      throw new ChallengeError('This puzzle has already been answered', 409);
     }
     const q = arena.questions[questionIndex];
-    if (!q) throw new ChallengeError('Question has not been issued yet', 409);
+    if (!q) throw new ChallengeError('Puzzle has not been issued yet', 409);
 
     const elapsedSeconds = (this.now() - q.issuedAt) / 1000;
     const timedOut = answer === null || elapsedSeconds > arena.rules.timeLimitSeconds + SUBMIT_GRACE_SECONDS;
@@ -149,43 +184,84 @@ class ChallengeService {
 
     q.answered = true;
     arena.currentIndex += 1;
-    if (correct) arena.correctCount += 1;
+    let pointsEarned = 0;
+    if (correct) {
+      arena.correctCount += 1;
+      arena.streak += 1;
+      arena.bestStreak = Math.max(arena.bestStreak, arena.streak);
+      const secondsRemaining = Math.max(0, arena.rules.timeLimitSeconds - elapsedSeconds);
+      pointsEarned = pointsForAnswer(arena.rules, { secondsRemaining, streak: arena.streak });
+      arena.points += pointsEarned;
+    } else {
+      arena.wrongCount += 1;
+      arena.streak = 0;
+    }
+    const completed = this.isComplete(arena);
+    if (!completed) this.prefetchNext(arena);
 
     return {
       questionIndex,
       correct,
       timedOut,
       correctAnswer: q.solution,
+      pointsEarned,
+      points: arena.points,
+      streak: arena.streak,
+      bestStreak: arena.bestStreak,
       answered: arena.currentIndex,
-      totalQuestions: arena.rules.questions,
       correctCount: arena.correctCount,
-      completed: this.isComplete(arena),
+      wrongCount: arena.wrongCount,
+      livesLeft: arena.rules.lives - arena.wrongCount,
+      maxQuestions: arena.rules.maxQuestions,
+      targetCorrect: arena.rules.targetCorrect,
+      completed,
+      passed: completed ? isPassed(arena.rules, { correct: arena.correctCount, wrong: arena.wrongCount }) : null,
     };
   }
 
-  // Narrows the answer down without giving it away (not on special puzzles).
+  // Narrows the answer down without giving it away. Each level has its own
+  // number of hints; some levels charge points for them.
   useHint(id, requesterId = null) {
     const arena = this.getArena(id, requesterId);
-    if (!arena.rules.hintsAllowed) throw new ChallengeError('The special puzzle has no hints', 403);
-    if (this.isComplete(arena)) throw new ChallengeError('All questions have been answered', 409);
+    if (arena.rules.hints === 0) throw new ChallengeError('No hints are allowed in this stage', 403);
+    if (this.isComplete(arena)) throw new ChallengeError('This challenge is over', 409);
     const q = arena.questions[arena.currentIndex];
-    if (!q) throw new ChallengeError('Question has not been issued yet', 409);
-    if (q.hintUsed) throw new ChallengeError('Hint already used for this question', 409);
+    if (!q) throw new ChallengeError('Puzzle has not been issued yet', 409);
+    if (q.hintUsed) throw new ChallengeError('Hint already used for this puzzle', 409);
+    if (arena.hintsUsed >= arena.rules.hints) throw new ChallengeError('No hints left in this level', 409);
     q.hintUsed = true;
+    arena.hintsUsed += 1;
+    const penalty = Math.min(arena.points, arena.rules.hintPenalty);
+    arena.points -= penalty;
     const parity = q.solution % 2 === 0 ? 'even' : 'odd';
     const range = q.solution < 5 ? 'between 0 and 4' : 'between 5 and 9';
-    return { questionIndex: q.index, hint: `The answer is an ${parity} number ${range}.` };
+    return {
+      questionIndex: q.index,
+      hint: `The answer is an ${parity} number ${range}.`,
+      hintsLeft: arena.rules.hints - arena.hintsUsed,
+      penalty,
+      points: arena.points,
+    };
   }
 
-  // Rewards are calculated here, on the server, and can be claimed once.
+  // The result is calculated here, on the server, and can be claimed once.
   claimRewards(id, requesterId = null) {
     const arena = this.getArena(id, requesterId);
-    if (!this.isComplete(arena)) throw new ChallengeError('Answer every question first', 409);
+    if (!this.isComplete(arena)) throw new ChallengeError('Finish the challenge first', 409);
     if (arena.rewardsClaimed) throw new ChallengeError('Rewards already claimed', 409);
     arena.rewardsClaimed = true;
     return {
       arenaId: arena.id,
-      ...calculateRewards({ kind: arena.kind, wave: arena.wave, difficulty: arena.difficulty, correct: arena.correctCount }),
+      ...calculateRewards({
+        kind: arena.kind,
+        wave: arena.wave,
+        difficulty: arena.difficulty,
+        correct: arena.correctCount,
+        answered: arena.currentIndex,
+        wrong: arena.wrongCount,
+        bestStreak: arena.bestStreak,
+        points: arena.points,
+      }),
     };
   }
 

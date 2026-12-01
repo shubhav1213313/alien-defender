@@ -67,10 +67,10 @@ class ScoreService {
     };
   }
 
-  // Records a Knowledge Challenge result for a logged-in player. Called by
-  // the server when rewards are claimed.
-  async recordArena({ userId, gameSessionId, kind, wave, difficulty, correct, total }) {
-    return this.quizAttempts.record({ userId, gameSessionId, kind, wave, difficulty, correct, total });
+  // Records a Banana puzzle level (or boss) result for a logged-in player.
+  // Called by the server itself when the result is claimed.
+  async recordArena({ userId, gameSessionId, kind, wave, difficulty, correct, total, bestStreak = 0, points = 0 }) {
+    return this.quizAttempts.record({ userId, gameSessionId, kind, wave, difficulty, correct, total, bestStreak, points });
   }
 
   async profile(userId) {
@@ -81,7 +81,12 @@ class ScoreService {
     ]);
     const accuracy = stats.shotsFired ? Math.round((stats.shotsHit / stats.shotsFired) * 100) : 0;
     const quizAccuracy = stats.arenaQuestions ? Math.round((stats.arenaCorrect / stats.arenaQuestions) * 100) : 0;
-    return { stats: { ...stats, accuracy, quizAccuracy }, recentScores, achievements };
+    const puzzles = await this.quizAttempts.userTotals(userId);
+    return {
+      stats: { ...stats, accuracy, quizAccuracy, bestStreak: puzzles.bestStreak, perfectLevels: puzzles.perfectLevels },
+      recentScores,
+      achievements,
+    };
   }
 
   async leaderboard(query = {}) {

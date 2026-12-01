@@ -35,13 +35,14 @@ export class ProfileView {
     this.container.replaceChildren(
       el('p', { class: 'profile-head' }, `🚀 ${user.username} · ${user.avatar} · ${user.role} · pilot since ${formatDate(user.createdAt)}`),
       el('div', { class: 'stats-grid' },
+        stat('Banana puzzles solved', stats.arenaCorrect.toLocaleString()),
+        stat('Puzzle accuracy', `${stats.quizAccuracy}% (${stats.arenaCorrect}/${stats.arenaQuestions})`),
+        stat('Best answer streak', stats.bestStreak || 0),
+        stat('Perfect levels (10/10)', stats.perfectLevels || 0),
         stat('Games played', stats.gamesPlayed),
         stat('High score', stats.highScore.toLocaleString()),
-        stat('Aliens destroyed', stats.enemiesDestroyed.toLocaleString()),
-        stat('Boss victories', stats.bossVictories),
-        stat('Quiz accuracy', `${stats.quizAccuracy}% (${stats.arenaCorrect}/${stats.arenaQuestions})`),
-        stat('Shot accuracy', `${stats.accuracy}%`),
-        stat('Best combo', stats.bestCombo),
+        stat('Mothership victories', stats.bossVictories),
+        stat('Bonus-round aliens', stats.enemiesDestroyed.toLocaleString()),
         stat('Trophies', `${unlocked}/${achievements.length}`)),
       el('h3', {}, 'Trophy showcase'),
       el('ul', { class: 'trophies' }, achievements.map((a) => el('li', { class: a.unlocked ? 'trophy unlocked' : 'trophy locked', title: a.description },
@@ -51,7 +52,7 @@ export class ProfileView {
       el('h3', {}, 'Recent games'),
       recentScores.length
         ? el('table', { class: 'data-table' },
-          el('thead', {}, el('tr', {}, ['Date', 'Difficulty', 'Result', 'Score', 'Wave', 'Puzzles'].map((h) => el('th', {}, h)))),
+          el('thead', {}, el('tr', {}, ['Date', 'Difficulty', 'Result', 'Score', 'Level', 'Puzzles solved'].map((h) => el('th', {}, h)))),
           el('tbody', {}, recentScores.map((s) => el('tr', {},
             el('td', {}, formatDate(s.createdAt)),
             el('td', {}, DIFFICULTY_LABEL[s.difficulty]),
@@ -96,7 +97,7 @@ export class LeaderboardView {
     }
     const me = this.account.user && this.account.user.username;
     this.container.replaceChildren(el('table', { class: 'data-table' },
-      el('thead', {}, el('tr', {}, ['#', 'Pilot', 'Score', 'Difficulty', 'Wave', 'Boss', 'Date'].map((h) => el('th', {}, h)))),
+      el('thead', {}, el('tr', {}, ['#', 'Pilot', 'Score', 'Difficulty', 'Level', 'Mothership', 'Date'].map((h) => el('th', {}, h)))),
       el('tbody', {}, rows.map((r) => el('tr', { class: r.username === me ? 'me' : '' },
         el('td', {}, r.rank <= 3 ? ['🥇', '🥈', '🥉'][r.rank - 1] : r.rank),
         el('td', {}, r.username),

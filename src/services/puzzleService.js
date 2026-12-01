@@ -2,11 +2,11 @@ const { fetchBananaPuzzle } = require('./bananaService');
 
 // Fetches genuine Banana API puzzles. There is deliberately NO fabricated
 // fallback puzzle: if the API is unavailable the request fails with a clear
-// 503 and the player is offered "Retry" or "Continue without ability".
+// 503 and the player is offered "Retry" (or can quit to the menu).
 // Records the last outcome so the UI can show live API status and latency.
 class PuzzleUnavailableError extends Error {
   constructor(cause) {
-    super('The Banana puzzle service is unavailable right now. Retry, or continue without the ability.');
+    super('The Banana puzzle service is unavailable right now. Please retry in a moment.');
     this.name = 'PuzzleUnavailableError';
     this.status = 503;
     this.expose = true; // safe message, shown to the player

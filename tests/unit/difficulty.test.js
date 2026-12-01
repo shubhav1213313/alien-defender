@@ -1,6 +1,7 @@
 import { DIFFICULTIES, getDifficulty } from '../../public/js/game/DifficultySettings.js';
 import { EnemyFactory } from '../../public/js/game/EnemyFactory.js';
 import { GameEngine } from '../../public/js/game/GameEngine.js';
+import { startBonusRound } from '../helpers/engineHelpers.js';
 
 const input = { isDown: () => false, on: () => {}, releaseAll: () => {} };
 
@@ -26,7 +27,6 @@ describe('Difficulty strategies', () => {
     // Larger interval = slower spawns = easier.
     expect(easy.spawnInterval).toBeGreaterThan(normal.spawnInterval);
     expect(normal.spawnInterval).toBeGreaterThan(hard.spawnInterval);
-    expect(easy.earthShield).toBeGreaterThan(hard.earthShield);
   });
 
   test('harder modes reward more points', () => {
@@ -47,18 +47,15 @@ describe('Difficulty strategies', () => {
     expect(h.projectileSpeed).toBeGreaterThan(e.projectileSpeed);
   });
 
-  test('the engine applies player damage scaling and Earth shield per mode', () => {
+  test('the engine applies player damage scaling per mode in the bonus round', () => {
     const results = {};
     for (const id of ['easy', 'hard']) {
-      const engine = new GameEngine({ input });
-      engine.startGame(id);
+      const engine = startBonusRound(new GameEngine({ input }), { difficulty: id });
       engine.player.shield = 0;
       engine.damagePlayer(20);
-      results[id] = { health: engine.player.health, earth: engine.earth.maxShield };
+      results[id] = { health: engine.player.health };
     }
     expect(results.easy.health).toBe(100 - 20 * easy.playerDamageTaken);
     expect(results.hard.health).toBe(100 - 20 * hard.playerDamageTaken);
-    expect(results.easy.earth).toBe(easy.earthShield);
-    expect(results.hard.earth).toBe(hard.earthShield);
   });
 });

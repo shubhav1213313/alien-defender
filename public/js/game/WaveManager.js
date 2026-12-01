@@ -1,6 +1,7 @@
 import { WORLD_WIDTH } from './constants.js';
 
-// Five scripted waves. Each group spawns `count` enemies of one type, one
+// Five scripted alien waves, used by the short bonus shooter round that
+// follows each Banana puzzle level (level N -> wave N). Each group spawns `count` enemies of one type, one
 // every `interval` seconds, positioned by `pattern`. A group starts when the
 // previous one finishes unless it gives an explicit `at` time, which lets
 // groups overlap for more pressure in later waves.
@@ -117,6 +118,20 @@ export class WaveManager {
     if (!this.hasMoreWaves) return false;
     this.waveIndex += 1;
     return this.startCurrentWave();
+  }
+
+  // Starts a specific wave (1-5). Used by the bonus round after each puzzle
+  // level: bonus round N uses wave N's aliens.
+  startWave(number) {
+    if (!Number.isInteger(number) || number < 1 || number > this.waves.length) return false;
+    this.waveIndex = number - 1;
+    return this.startCurrentWave();
+  }
+
+  // Stops spawning (the bonus round's time ran out).
+  stop() {
+    this.active = false;
+    this.queue = [];
   }
 
   // Starts the same wave again after it failed (not enough kills).

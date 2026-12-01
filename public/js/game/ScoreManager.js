@@ -20,8 +20,11 @@ export class ScoreManager {
     bus.on('player:damaged', ({ healthLost }) => { if (healthLost > 0) this.breakCombo(); });
   }
 
-  reset(difficultyMultiplier = 1) {
+  // killMultiplier scales points for shooting aliens. The Banana puzzles are
+  // the main game, so the bonus rounds' kills are worth less (see GameEngine).
+  reset(difficultyMultiplier = 1, killMultiplier = 1) {
     this.difficultyMultiplier = difficultyMultiplier;
+    this.killMultiplier = killMultiplier;
     this.score = 0;
     this.combo = 0;
     this.maxCombo = 0;
@@ -36,12 +39,12 @@ export class ScoreManager {
     this.combo += 1;
     this.maxCombo = Math.max(this.maxCombo, this.combo);
     this.comboTimer = COMBO_WINDOW;
-    const points = Math.round(basePoints * this.multiplier * this.difficultyMultiplier);
+    const points = Math.round(basePoints * this.multiplier * this.difficultyMultiplier * this.killMultiplier);
     this.add(points);
     return points;
   }
 
-  // Flat bonus (wave clear, quiz, boss) - scaled by difficulty, not combo.
+  // Flat bonus (puzzle points, level clear, boss) - scaled by difficulty, not combo.
   addBonus(basePoints, reason) {
     const points = Math.round(basePoints * this.difficultyMultiplier);
     this.add(points, reason);

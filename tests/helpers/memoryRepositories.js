@@ -2,9 +2,9 @@
 // and return shapes as the MySQL ones. Used by API tests so they run without
 // a database. The real SQL is tested separately in tests/db (needs MySQL).
 const ACHIEVEMENTS = [
-  ['first_blood', 'First Blood', '🎯'], ['alien_hunter', 'Alien Hunter', '👾'], ['wave_survivor', 'Wave Survivor', '🌊'],
-  ['boss_slayer', 'Boss Slayer', '🛸'], ['first_victory', 'First Victory', '🏆'], ['combo_master', 'Combo Master', '🔥'],
-  ['perfect_quiz', 'Perfect Quiz', '🧠'], ['knowledge_master', 'Knowledge Master', '📚'], ['hard_victory', 'Hardened Defender', '💀'],
+  ['first_blood', 'First Solve', '🍌'], ['alien_hunter', 'Puzzle Hunter', '🧩'], ['wave_survivor', 'Level Survivor', '🌊'],
+  ['boss_slayer', 'Boss Slayer', '🛸'], ['first_victory', 'First Victory', '🏆'], ['combo_master', 'Streak Master', '🔥'],
+  ['perfect_quiz', 'Perfect Level', '🧠'], ['knowledge_master', 'Knowledge Master', '📚'], ['hard_victory', 'Hardened Defender', '💀'],
   ['legendary_defender', 'Legendary Defender', '👑'], ['storm_caller', 'Storm Caller', '⚡'],
 ].map(([id, name, icon]) => ({ id, name, description: `${name} description`, icon }));
 
@@ -104,9 +104,10 @@ function createMemoryRepositories({ now = () => Date.now() } = {}) {
         return {
           correct: mine.reduce((n, q) => n + q.correct, 0),
           total: mine.reduce((n, q) => n + q.total, 0),
-          perfectCount: mine.filter((q) => q.kind !== 'special' && q.correct === q.total).length,
-          legendaryCount: mine.filter((q) => q.kind === 'bonus' && q.difficulty === 'hard' && q.correct === q.total).length,
-          specialSolved: mine.filter((q) => q.kind === 'special' && q.correct === q.total).length,
+          bestStreak: mine.reduce((n, q) => Math.max(n, q.bestStreak || 0), 0),
+          perfectLevels: mine.filter((q) => q.kind === 'level' && q.correct === 10 && q.total === 10).length,
+          bossWins: mine.filter((q) => q.kind === 'boss' && q.correct >= 10).length,
+          flawlessHardBoss: mine.filter((q) => q.kind === 'boss' && q.difficulty === 'hard' && q.correct >= 10 && q.correct === q.total).length,
         };
       },
     },

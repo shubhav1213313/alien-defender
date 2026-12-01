@@ -1,6 +1,5 @@
-// Integration tests for the Knowledge Challenge REST API.
+// Integration tests for the Banana puzzle challenge REST API.
 // The Banana API is MOCKED here (see tests/live for the real connectivity check).
-// Live Banana behaviour is tested on wave 4; waves 1-3 use the fixed cached puzzles.
 const request = require('supertest');
 const { createTestApp } = require('../helpers/testApp');
 const { ChallengeService } = require('../../src/services/challengeService');
@@ -9,105 +8,119 @@ const { BananaApiError } = require('../../src/services/bananaService');
 
 const SOLUTIONS = [2, 8, 5];
 
+// Every fetch returns a new image; solutions cycle through SOLUTIONS.
 function appWith(fetchPuzzle) {
   let i = 0;
   const puzzles = new PuzzleService({
-    fetchPuzzle: fetchPuzzle || (async () => ({ image: `data:image/png;base64,AAAA${i}`, solution: SOLUTIONS[i++ % SOLUTIONS.length], source: 'banana', latencyMs: 250 })),
+    fetchPuzzle: fetchPuzzle || (async () => {
+      const n = i;
+      i += 1;
+      return { image: `data:image/png;base64,AAAA${n}`, solution: SOLUTIONS[n % SOLUTIONS.length], source: 'banana', latencyMs: 250 };
+    }),
     logger: { warn: () => {} },
   });
   return createTestApp({ challengeService: new ChallengeService({ puzzleProvider: puzzles }) }).app;
 }
 
-async function start(app, body = { kind: 'wave', wave: 4 }) {
+async function start(app, body = { kind: 'level', wave: 1 }) {
   const res = await request(app).post('/api/challenges').send(body);
   expect(res.status).toBe(201);
   return res.body.data.arenaId;
 }
 
-async function play(app, id, answers) {
-  for (let i = 0; i < answers.length; i += 1) {
-    await request(app).get(`/api/challenges/${id}/question`).expect(200);
-    await request(app).post(`/api/challenges/${id}/answer`).send({ questionIndex: i, answer: answers[i] }).expect(200);
+// pattern: true = answer correctly, false = answer wrongly.
+async function play(app, id, pattern) {
+  const results = [];
+  for (const right of pattern) {
+    const q = await request(app).get(`/api/challenges/${id}/question`).expect(200);
+    const { questionIndex } = q.body.data;
+    const solution = SOLUTIONS[questionIndex % SOLUTIONS.length];
+    const a = await request(app).post(`/api/challenges/${id}/answer`)
+      .send({ questionIndex, answer: right ? solution : (solution + 1) % 10 }).expect(200);
+    results.push(a.body.data);
   }
+  return results;
 }
 
 describe('GET /api/challenges/rules', () => {
-  test('post-wave quiz: 2 puzzles and the reward preview', async () => {
-    const res = await request(appWith()).get('/api/challenges/rules?kind=wave&wave=2');
+  test('a level: 10 puzzles, 3 lives, its time limit, hints and streak abilities', async () => {
+    const res = await request(appWith()).get('/api/challenges/rules?kind=level&wave=2');
     expect(res.status).toBe(200);
-    expect(res.body.data).toMatchObject({ kind: 'wave', questions: 2, preview: 'SOLVE BOTH PUZZLES TO UNLOCK HYPER BLASTER',
-      ability: { id: 'hyperBlaster', name: 'Hyper Blaster', slot: 2 } });
+    expect(res.body.data).toMatchObject({
+      kind: 'level', wave: 2, name: 'Pilot', questions: 10, lives: 3, timeLimitSeconds: 45, hints: 2,
+      preview: 'LEVEL 2 · PILOT · SOLVE 10 BANANA PUZZLES',
+    });
+    expect(res.body.data.streakAbilities).toHaveLength(5);
   });
 
-  test('special puzzle: 1 puzzle for VOID STORM', async () => {
-    const res = await request(appWith()).get('/api/challenges/rules?kind=special&wave=3');
-    expect(res.body.data).toMatchObject({ questions: 1, hintsAllowed: false, ability: { id: 'voidStorm' } });
+  test('difficulty changes the time limit', async () => {
+    const res = await request(appWith()).get('/api/challenges/rules?kind=level&wave=1&difficulty=hard');
+    expect(res.body.data.timeLimitSeconds).toBe(45);
   });
 
-  test.each(['kind=wave&wave=5', 'kind=bonus&wave=1', 'kind=upgrade&wave=1', 'wave=9'])('rejects %s with 400', async (q) => {
-    expect((await request(appWith()).get(`/api/challenges/rules?${q}`)).status).toBe(400);
+  test('the boss: break 10 shield layers', async () => {
+    const res = await request(appWith()).get('/api/challenges/rules?kind=boss&wave=5');
+    expect(res.body.data).toMatchObject({ targetCorrect: 10, hints: 0, preview: 'BREAK ALL 10 SHIELD LAYERS OF THE MOTHERSHIP' });
   });
+
+  test.each(['kind=level&wave=6', 'kind=boss&wave=1', 'kind=wave&wave=1', 'kind=special&wave=1', 'wave=9', 'wave=1&difficulty=expert'])(
+    'rejects %s with 400', async (q) => {
+      expect((await request(appWith()).get(`/api/challenges/rules?${q}`)).status).toBe(400);
+    },
+  );
 });
 
-describe('Challenge lifecycle', () => {
-  test('creates a 2-question wave quiz', async () => {
-    const res = await request(appWith()).post('/api/challenges').send({ kind: 'wave', wave: 3 });
+describe('Puzzle level lifecycle', () => {
+  test('creates a level of 10 live Banana puzzles', async () => {
+    const res = await request(appWith()).post('/api/challenges').send({ kind: 'level', wave: 3 });
     expect(res.status).toBe(201);
-    expect(res.body.data).toMatchObject({ kind: 'wave', wave: 3, totalQuestions: 2, hintsAllowed: true });
+    expect(res.body.data).toMatchObject({ kind: 'level', wave: 3, maxQuestions: 10, livesLeft: 3, hintsLeft: 1 });
   });
 
-  test('waves 1-3 are labelled as cached genuine Banana puzzles; wave 4 as live Banana puzzles', async () => {
-    const app = appWith();
-    for (const wave of [1, 2, 3]) {
-      expect((await request(app).get(`/api/challenges/rules?kind=wave&wave=${wave}`)).body.data).toMatchObject({ source: 'banana-cached', note: expect.stringContaining('saved (cached) from the API - the same two every game, not fetched live') });
-    }
-    expect((await request(app).get('/api/challenges/rules?kind=wave&wave=4')).body.data).toMatchObject({ source: 'banana', note: expect.stringMatching(/Banana API/) });
+  test('kind defaults to level', async () => {
+    const res = await request(appWith()).post('/api/challenges').send({ wave: 1 });
+    expect(res.body.data.kind).toBe('level');
   });
 
-  test('wave 2 over HTTP: puzzles W2-Q1 then W2-Q2 (images), answers checked on the server, 2/2 unlocks Hyper Blaster', async () => {
-    const app = appWith(async () => { throw new Error('the Banana API must not be called for waves 1-3'); });
-    const id = await start(app, { kind: 'wave', wave: 2 });
-    const expected = [['W2-Q1', 4], ['W2-Q2', 0]];
-    for (let i = 0; i < 2; i += 1) {
-      const q = await request(app).get(`/api/challenges/${id}/question`).expect(200);
-      expect(q.body.data).toMatchObject({ puzzleId: expected[i][0], source: 'banana-cached', image: expect.stringMatching(/^data:image\/png;base64,/) });
-      expect(JSON.stringify(q.body)).not.toMatch(/solution|correctAnswer/);
-      const a = await request(app).post(`/api/challenges/${id}/answer`).send({ questionIndex: i, answer: expected[i][1] }).expect(200);
-      expect(a.body.data.correct).toBe(true);
-    }
-    const { body } = await request(app).post(`/api/challenges/${id}/claim`).expect(200);
-    expect(body.data).toMatchObject({ correct: 2, ability: { id: 'hyperBlaster' } });
-  });
-
-  test('question responses contain the genuine image but never the solution', async () => {
+  test('puzzle responses contain the genuine image but never the solution', async () => {
     const app = appWith();
     const id = await start(app);
     const res = await request(app).get(`/api/challenges/${id}/question`);
-    expect(res.body.data).toMatchObject({ questionNumber: 1, totalQuestions: 2, source: 'banana', latencyMs: 250 });
+    expect(res.body.data).toMatchObject({ questionNumber: 1, maxQuestions: 10, source: 'banana', latencyMs: 250, livesLeft: 3 });
     expect(res.body.data.image).toMatch(/^data:image\/png;base64,/);
     expect(JSON.stringify(res.body)).not.toMatch(/solution/);
   });
 
-  test.each([
-    [[2, 8], 2, 'empShockwave'],
-    [[2, 0], 1, null],
-    [[0, 0], 0, null],
-  ])('answers %p -> %i/2, ability %p', async (answers, correct, ability) => {
+  test('a full level over HTTP: 9/10 passes with 2 stars; the server reports points and streaks', async () => {
     const app = appWith();
-    const id = await start(app);
-    await play(app, id, answers);
+    const id = await start(app, { kind: 'level', wave: 2 });
+    const results = await play(app, id, [true, true, true, true, true, false, true, true, true, true]);
+    expect(results[4]).toMatchObject({ correct: true, streak: 5 });
+    expect(results[5]).toMatchObject({ correct: false, livesLeft: 2, streak: 0 });
+    expect(results.at(-1)).toMatchObject({ completed: true, passed: true });
     const { body } = await request(app).post(`/api/challenges/${id}/claim`).expect(200);
-    expect(body.data).toMatchObject({ correct, total: 2 });
-    expect(body.data.ability ? body.data.ability.id : null).toBe(ability);
+    expect(body.data).toMatchObject({ passed: true, stars: 2, correct: 9, total: 10, bestStreak: 5, clearBonus: 1000 });
+    expect(body.data.abilities.map((a) => a.id)).toEqual(['plasmaShield', 'hyperBlaster']);
     expect((await request(app).post(`/api/challenges/${id}/claim`)).status).toBe(409); // no duplicate rewards
   });
 
-  test('special puzzle: 1 correct answer unlocks VOID STORM', async () => {
+  test('three wrong answers end the level: Earth has no lives left', async () => {
     const app = appWith();
-    const id = await start(app, { kind: 'special', wave: 2 });
-    await play(app, id, [2]);
+    const id = await start(app);
+    const results = await play(app, id, [false, false, false]);
+    expect(results.at(-1)).toMatchObject({ completed: true, passed: false, livesLeft: 0 });
+    expect((await request(app).get(`/api/challenges/${id}/question`)).status).toBe(409);
     const { body } = await request(app).post(`/api/challenges/${id}/claim`).expect(200);
-    expect(body.data.ability).toEqual({ id: 'voidStorm', name: 'VOID STORM', slot: 5 });
+    expect(body.data).toMatchObject({ passed: false, stars: 0 });
+  });
+
+  test('the boss over HTTP: 10 correct answers break the Mothership shield', async () => {
+    const app = appWith();
+    const id = await start(app, { kind: 'boss', wave: 5 });
+    const results = await play(app, id, Array(10).fill(true));
+    expect(results.at(-1)).toMatchObject({ completed: true, passed: true, correctCount: 10 });
+    const { body } = await request(app).post(`/api/challenges/${id}/claim`).expect(200);
+    expect(body.data).toMatchObject({ kind: 'boss', passed: true, clearBonus: 5000 });
   });
 
   test('duplicate submissions are rejected with 409', async () => {
@@ -125,14 +138,16 @@ describe('Challenge lifecycle', () => {
     expect((await request(app).post(`/api/challenges/${id}/answer`).send({ questionIndex: 0, answer })).status).toBe(400);
   });
 
-  test('hint: 200 on a wave quiz, 403 on the special puzzle', async () => {
+  test('hint: 200 in level 1, 403 in level 5 and the boss', async () => {
     const app = appWith();
-    const wave = await start(app);
-    await request(app).get(`/api/challenges/${wave}/question`);
-    expect((await request(app).post(`/api/challenges/${wave}/hint`)).body.data.hint).toMatch(/even|odd/);
-    const special = await start(app, { kind: 'special', wave: 1 });
-    await request(app).get(`/api/challenges/${special}/question`);
-    expect((await request(app).post(`/api/challenges/${special}/hint`)).status).toBe(403);
+    const one = await start(app);
+    await request(app).get(`/api/challenges/${one}/question`);
+    expect((await request(app).post(`/api/challenges/${one}/hint`)).body.data).toMatchObject({ hint: expect.stringMatching(/even|odd/), hintsLeft: 2 });
+    for (const body of [{ kind: 'level', wave: 5 }, { kind: 'boss', wave: 5 }]) {
+      const id = await start(app, body);
+      await request(app).get(`/api/challenges/${id}/question`);
+      expect((await request(app).post(`/api/challenges/${id}/hint`)).status).toBe(403);
+    }
   });
 });
 
@@ -142,13 +157,14 @@ describe('Banana API outage (no fabricated puzzles)', () => {
     let i = 0;
     const app = appWith(async () => {
       if (down) throw new BananaApiError('Banana API timed out after 4000ms', 'TIMEOUT');
-      return { image: 'data:image/png;base64,AAAA', solution: SOLUTIONS[i++], source: 'banana', latencyMs: 9 };
+      i += 1;
+      return { image: `data:image/png;base64,AAAA${i}`, solution: 2, source: 'banana', latencyMs: 9 };
     });
     const id = await start(app);
     const fail = await request(app).get(`/api/challenges/${id}/question`);
     expect(fail.status).toBe(503);
     expect(fail.body).toEqual({ success: false, code: 'PUZZLE_API_UNAVAILABLE',
-      error: 'The Banana puzzle service is unavailable right now. Retry, or continue without the ability.' });
+      error: 'The Banana puzzle service is unavailable right now. Please retry in a moment.' });
     down = false;
     const retry = await request(app).get(`/api/challenges/${id}/question`);
     expect(retry.status).toBe(200);
@@ -159,11 +175,11 @@ describe('Banana API outage (no fabricated puzzles)', () => {
 describe('Rate limiting', () => {
   test('creating too many challenges in a minute returns 429', async () => {
     const { app } = createTestApp({
-      challengeService: new ChallengeService({ puzzleProvider: { getPuzzle: async () => ({}) } }),
+      challengeService: new ChallengeService({ puzzleProvider: { getPuzzle: async () => ({}) }, prefetch: false }),
       rateLimiting: true,
     });
     let last;
-    for (let i = 0; i < 21; i += 1) last = await request(app).post('/api/challenges').send({ kind: 'wave', wave: 1 });
+    for (let i = 0; i < 21; i += 1) last = await request(app).post('/api/challenges').send({ kind: 'level', wave: 1 });
     expect(last.status).toBe(429);
   });
 });

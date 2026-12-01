@@ -2,7 +2,10 @@ import { Enemy } from './Enemy.js';
 import { Projectile } from './Projectile.js';
 import { WORLD_WIDTH, clamp } from './constants.js';
 
-// The final Mothership. Its phase is decided by remaining health:
+// The final Mothership. In the puzzle campaign it is drawn by PuzzleScene
+// and defeated by solving Banana puzzles (10 shield layers); its combat
+// behaviour below is kept, and still unit tested, but is not used in play.
+// Its phase is decided by remaining health:
 //   Phase 1 (100%-67%): steady side-to-side sweep, 5-way fans, aimed triples
 //   Phase 2 (67%-34%):  faster, wide spreads, aimed bursts, summons escorts
 //   Phase 3 (<34%):     erratic, rotating bullet spiral, bullet curtains with
