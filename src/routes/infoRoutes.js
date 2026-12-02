@@ -4,7 +4,7 @@ const { CONTEXTS } = require('../services/quoteService');
 const { asyncHandler } = require('./asyncHandler');
 
 //   GET /api/quotes/random?context=menu|gameover|victory
-//   GET /api/status   last measured status/latency of both external APIs
+//   GET /api/status   last measured status/latency of the external APIs (Banana, Open Trivia DB backup, ZenQuotes)
 function createInfoRouter({ quotes, puzzles }) {
   const router = express.Router();
 
@@ -17,7 +17,7 @@ function createInfoRouter({ quotes, puzzles }) {
   // Only reports measurements already taken - it never calls the external
   // APIs itself, so polling it cannot exhaust their rate limits.
   router.get('/status', (req, res) => {
-    res.json({ success: true, data: { banana: puzzles.lastStatus, quotes: quotes.status } });
+    res.json({ success: true, data: { banana: puzzles.lastStatus, trivia: puzzles.backupStatus || null, quotes: quotes.status } });
   });
 
   return router;

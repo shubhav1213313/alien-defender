@@ -73,6 +73,19 @@ describe('ApiStatusIndicator', () => {
     expect(element.classList.contains('degraded')).toBe(true);
   });
 
+  test('the Open Trivia DB backup appears only once it has been used', async () => {
+    const element = document.getElementById('api-status');
+    const status = (trivia) => jest.fn(async () => ({
+      banana: { source: 'banana', latencyMs: null, error: 'TIMEOUT' },
+      trivia,
+      quotes: { source: 'zenquotes', latencyMs: 400, error: null },
+    }));
+    await new ApiStatusIndicator({ bus: new EventBus(), element, api: status({ source: null }) }).refresh();
+    expect(element.textContent).toBe('Banana: offline (TIMEOUT) · ZenQuotes: 400 ms');
+    await new ApiStatusIndicator({ bus: new EventBus(), element, api: status({ source: 'opentdb', latencyMs: 210, error: null }) }).refresh();
+    expect(element.textContent).toBe('Banana: offline (TIMEOUT) · Backup (Open Trivia DB): 210 ms · ZenQuotes: 400 ms');
+  });
+
   test('APIs not used yet are reported honestly', () => {
     expect(ApiStatusIndicator.describe('Banana', { source: null })).toBe('Banana: not used yet');
   });

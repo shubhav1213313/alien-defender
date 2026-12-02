@@ -1,6 +1,7 @@
 const session = require('express-session');
 const { createApp } = require('../../src/app');
 const { QuoteService } = require('../../src/services/quoteService');
+const { PuzzleService } = require('../../src/services/puzzleService');
 const { createMemoryRepositories } = require('./memoryRepositories');
 
 // An app wired to in-memory repositories and an in-memory session store,
@@ -19,6 +20,9 @@ function createTestApp(overrides = {}) {
     csrf: false,
     bcryptRounds: 4,
     quoteService: new QuoteService({ fetchQuotes: async () => { throw Object.assign(new Error('offline in tests'), { code: 'NETWORK' }); }, logger: { warn() {} } }),
+    // Puzzle APIs are offline too unless a test injects its own puzzle or
+    // challenge service (tests/live passes the real ones).
+    puzzleService: new PuzzleService({ fetchPuzzle: async () => { throw Object.assign(new Error('offline in tests'), { code: 'NETWORK' }); }, logger: { warn() {} } }),
     ...overrides,
   });
   return { app, repositories };

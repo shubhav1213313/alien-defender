@@ -136,13 +136,20 @@ class ChallengeService {
       }
     }
     const q = arena.questions[index];
+    const isTrivia = q.type === 'trivia';
     return {
       arenaId: arena.id,
       questionIndex: index,
       questionNumber: index + 1,
       maxQuestions: arena.rules.maxQuestions,
       targetCorrect: arena.rules.targetCorrect,
-      image: q.image,
+      // 'banana' = picture puzzle, answer 0-9; 'trivia' = Open Trivia DB
+      // backup question (only while the Banana API is down), answer 1-4.
+      type: isTrivia ? 'trivia' : 'banana',
+      image: isTrivia ? null : q.image,
+      question: isTrivia ? q.question : null,
+      options: isTrivia ? [...q.options] : null,
+      attribution: isTrivia ? q.attribution : null,
       source: q.source,
       latencyMs: q.latencyMs,
       timeLimitSeconds: arena.rules.timeLimitSeconds,
@@ -156,12 +163,14 @@ class ChallengeService {
     };
   }
 
-  // A Banana puzzle not already used in this challenge (compared by image).
+  // A puzzle not already used in this challenge (compared by its Banana
+  // image, or by the question text for a backup trivia question).
   async freshPuzzle(arena) {
-    const used = new Set(arena.questions.filter(Boolean).map((q) => q.image));
+    const key = (p) => p.image || p.question;
+    const used = new Set(arena.questions.filter(Boolean).map(key));
     for (let attempt = 0; attempt <= DUPLICATE_REFETCHES; attempt += 1) {
       const puzzle = await this.puzzles.getPuzzle();
-      if (!used.has(puzzle.image)) return puzzle;
+      if (!used.has(key(puzzle))) return puzzle;
     }
     const err = new ChallengeError('The Banana API kept repeating the same puzzle. Please retry.', 503, 'PUZZLE_API_UNAVAILABLE');
     err.expose = true; // safe message, shown to the player
@@ -233,11 +242,19 @@ class ChallengeService {
     arena.hintsUsed += 1;
     const penalty = Math.min(arena.points, arena.rules.hintPenalty);
     arena.points -= penalty;
-    const parity = q.solution % 2 === 0 ? 'even' : 'odd';
-    const range = q.solution < 5 ? 'between 0 and 4' : 'between 5 and 9';
+    let hint;
+    if (q.type === 'trivia') {
+      // Rules out one randomly chosen wrong option.
+      const wrong = [1, 2, 3, 4].filter((n) => n !== q.solution);
+      hint = `It is not option ${wrong[Math.floor(Math.random() * wrong.length)]}.`;
+    } else {
+      const parity = q.solution % 2 === 0 ? 'even' : 'odd';
+      const range = q.solution < 5 ? 'between 0 and 4' : 'between 5 and 9';
+      hint = `The answer is an ${parity} number ${range}.`;
+    }
     return {
       questionIndex: q.index,
-      hint: `The answer is an ${parity} number ${range}.`,
+      hint,
       hintsLeft: arena.rules.hints - arena.hintsUsed,
       penalty,
       points: arena.points,

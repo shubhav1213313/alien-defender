@@ -17,6 +17,7 @@ const { csrfProtection, csrfTokenRoute } = require('./middleware/csrf');
 const { ScoreService } = require('./services/scoreService');
 const { ChallengeService } = require('./services/challengeService');
 const { PuzzleService } = require('./services/puzzleService');
+const { TriviaService } = require('./services/triviaService');
 const { QuoteService } = require('./services/quoteService');
 const { createInfoRouter } = require('./routes/infoRoutes');
 const { createSessionMiddleware, sessionTimeouts } = require('./middleware/session');
@@ -57,7 +58,11 @@ function createApp(options = {}) {
     pool = options.repositories && options.sessionStore ? null : getPool(),
     repositories = createRepositories(pool),
     sessionStore = createMySqlSessionStore(pool),
-    puzzleService = new PuzzleService({ timeoutMs: config.apis.bananaTimeoutMs }),
+    // Banana API first; Open Trivia DB only as the backup while it is down.
+    puzzleService = new PuzzleService({
+      timeoutMs: config.apis.bananaTimeoutMs,
+      backup: new TriviaService({ timeoutMs: config.apis.triviaTimeoutMs }),
+    }),
     challengeService = new ChallengeService({ puzzleProvider: puzzleService }),
     quoteService = new QuoteService({ timeoutMs: config.apis.quotesTimeoutMs }),
     rateLimiting = true,
@@ -72,7 +77,7 @@ function createApp(options = {}) {
   const admin = new AdminService({
     admin: repositories.admin,
     users: repositories.users,
-    apiStatus: () => ({ banana: puzzleService.lastStatus, quotes: quoteService.status }),
+    apiStatus: () => ({ banana: puzzleService.lastStatus, trivia: puzzleService.backupStatus, quotes: quoteService.status }),
   });
 
   const app = express();

@@ -36,7 +36,7 @@ export class AdminView {
         stat('Players', counts.users), stat('Admins', counts.admins), stat('Games finished', counts.gamesFinished),
         stat('Games (24 h)', counts.gamesLast24h), stat('Arenas played', counts.arenasPlayed),
         stat('Puzzles solved', counts.puzzlesSolved), stat('Trophies unlocked', counts.trophiesUnlocked)),
-      el('p', { class: 'arena-note' }, `External APIs - ${api('Banana', apis.banana)} · ${api('ZenQuotes', apis.quotes)}`),
+      el('p', { class: 'arena-note' }, `External APIs - ${api('Banana', apis.banana)} · ${api('Open Trivia DB (backup)', apis.trivia)} · ${api('ZenQuotes', apis.quotes)}`),
       this.message,
       el('h3', {}, 'Players'),
       el('table', { class: 'data-table' },

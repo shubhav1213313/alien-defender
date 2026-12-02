@@ -104,13 +104,46 @@ The browser only shows what the server says.
 - The Banana API has no difficulty parameter (verified: only `out` and
   `base64` exist). Later levels are harder only because of shorter time
   limits and fewer hints, and the intro screen says so.
-- There are **no fabricated or cached puzzles**: every puzzle is fetched
-  live. If the Banana API times out (4 s) or fails, the server answers
-  `503 PUZZLE_API_UNAVAILABLE` and the screen offers **Retry** or
-  **Quit to menu**.
+- The game never invents puzzles. Every puzzle comes live from the Banana
+  API or, during an outage, from the backup API below. If both are
+  unavailable the server answers `503 PUZZLE_API_UNAVAILABLE` and the
+  screen offers **Retry** or **Quit to menu**.
 - The whole campaign can be won with the minimum pass (8/10 in every
   level) and without ever using an ability, as an automated full-game
   test shows.
+
+### Backup puzzle API: Open Trivia DB
+
+If the Banana API goes down, the game keeps running with maths questions
+from the [Open Trivia Database](https://opentdb.com/)
+(`src/services/triviaService.js`). The Banana API always stays the main
+source.
+
+- **How the switch works:** `PuzzleService` always tries the Banana API
+  first. If the Banana API fails (timeout, network or HTTP error, or an
+  invalid response), the puzzle comes from Open Trivia DB instead.
+- **Circuit breaker:** for the next **30 seconds** the backup is used
+  directly, so players do not wait 4 s for a Banana timeout on every
+  puzzle. After that the Banana API is tried again.
+- **The request:** `GET https://opentdb.com/api.php?amount=50&category=19&type=multiple&encode=url3986`.
+  Category 19 is *Science: Mathematics* (80 questions). `encode=url3986`
+  returns URL-encoded text, which the server decodes with
+  `decodeURIComponent`, so no HTML handling is needed.
+- **Rate limit:** Open Trivia DB allows one request per 5 seconds per IP.
+  One batch of 50 questions is cached in memory for an hour and shared by
+  every player. Requests are single-flight and never closer than 5.5 s
+  apart, and a failed refresh keeps the old cache. Questions are dealt like
+  a shuffled deck, so none repeats until all have been used.
+- **Same rules as Banana puzzles:** each question has four shuffled
+  options, answered with **keys 1–4**. The server keeps the right option
+  number to itself, checks the answer and scores it with the same rules
+  (time, lives, streaks, points). The hint rules out one wrong option.
+- **Clearly labelled:** the screen shows *"Backup: Open Trivia DB"* and
+  explains that the Banana API is unavailable. The top bar and the admin
+  dashboard show the status of both APIs.
+- **Licence:** Open Trivia DB content is licensed **CC BY-SA 4.0**, and
+  the required credit with a link to opentdb.com is shown under every
+  backup question.
 
 ## Roles and the admin dashboard (RBAC)
 
@@ -161,8 +194,9 @@ Motivational quotes on the menu, game-over and victory screens come from
   during gameplay, so the API can never slow the game down.
 - The required attribution link to https://zenquotes.io/ is shown with
   every ZenQuotes quote.
-- The top bar shows the last **measured latency** of both external APIs
-  (`GET /api/status`, which reports measurements and never calls the APIs).
+- The top bar shows the last **measured latency** of the external APIs
+  (Banana, the Open Trivia DB backup once it has been used, and ZenQuotes;
+  `GET /api/status` reports measurements and never calls the APIs).
 
 ## Player accounts (virtual identity)
 
@@ -327,11 +361,11 @@ games, scores, quiz attempts and trophies.
 | GET | `/api/leaderboard` | none | `?difficulty=all\|easy\|normal\|hard&limit=1-50` best score per player |
 | GET | `/api/achievements` | none | Achievement catalogue |
 | GET | `/api/quotes/random` | none | `?context=menu\|gameover\|victory` → `{ quote, author, source: "zenquotes"\|"fallback", stale, attribution }` |
-| GET | `/api/status` | none | Last measured status/latency of the Banana and ZenQuotes APIs |
+| GET | `/api/status` | none | Last measured status/latency of the Banana, Open Trivia DB (backup) and ZenQuotes APIs |
 | GET | `/api/challenges/rules?kind=K&wave=N&difficulty=D` | none | `kind` = `level` (wave 1-5) or `boss` (wave 5): puzzles, lives, time, hints, streak abilities |
 | POST | `/api/challenges` | none* | `{ kind, wave, difficulty?, gameSessionId? }` → new level or boss battle (rate limited: 20/min) |
 | GET | `/api/challenges/:id` | none* | Progress: answered, correct, lives left, streak, points |
-| GET | `/api/challenges/:id/question` | none* | Current live Banana puzzle image with its latency (never the solution); `503 PUZZLE_API_UNAVAILABLE` if the API is down |
+| GET | `/api/challenges/:id/question` | none* | Current puzzle: a live Banana image, or during an outage an Open Trivia DB question with 4 options (`type` is `banana` or `trivia`); never the solution; `503 PUZZLE_API_UNAVAILABLE` if both APIs are down |
 | POST | `/api/challenges/:id/answer` | none* | `{ questionIndex, answer }` → correct?, solution revealed, points, streak, lives left; 409 on duplicates |
 | POST | `/api/challenges/:id/hint` | none* | Limited per level (403 in level 5 and the boss) |
 | POST | `/api/challenges/:id/claim` | none* | Server-calculated result: passed, stars, points, abilities - once per challenge (409 on repeat) |
@@ -348,7 +382,7 @@ player (others get 404), and its result is written to `quiz_attempts`.
 npm test            # unit + integration tests: no network, no database needed
 npm run test:db     # REAL MySQL: migrations, repositories, MySQL session store
                     #   (uses .env credentials; recreates alien_defender_test)
-npm run test:live   # REAL Banana API (needs internet)
+npm run test:live   # REAL Banana, Open Trivia DB and ZenQuotes APIs (needs internet)
 ```
 
 Unknown `/api/*` routes return `404 { "success": false, "error": "Not found" }`.

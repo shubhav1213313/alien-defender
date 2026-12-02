@@ -16,7 +16,7 @@ const html = fs.readFileSync(path.join(__dirname, '../../public/index.html'), 'u
 const SOLUTIONS = [4, 6, 1];
 const flush = async () => { for (let i = 0; i < 5; i += 1) await new Promise((r) => setTimeout(r, 0)); };
 
-function mockApi({ apiDown = false } = {}) {
+function mockApi({ apiDown = false, backup = false } = {}) {
   let i = 0;
   const state = { apiDown };
   const service = new ChallengeService({
@@ -25,6 +25,11 @@ function mockApi({ apiDown = false } = {}) {
       if (state.apiDown) throw new PuzzleUnavailableError({ code: 'TIMEOUT' });
       const n = i;
       i += 1;
+      if (backup) {
+        // What PuzzleService returns while the Banana API is down.
+        return { type: 'trivia', question: `Which number is ${n}?`, options: [String(n), 'x', 'y', 'z'], solution: 1,
+          source: 'opentdb', latencyMs: 70, attribution: { text: 'Question from the Open Trivia Database, licensed CC BY-SA 4.0', url: 'https://opentdb.com/' } };
+      }
       return { image: `data:image/png;base64,iVBORw0KGgo${n}`, solution: SOLUTIONS[n % 3], source: 'banana', latencyMs: 300 };
     } },
   });
@@ -47,7 +52,7 @@ function mockApi({ apiDown = false } = {}) {
   return { api, calls, state };
 }
 
-function setup(options) {
+function setup(options, feedbackMs = { correct: 0, wrong: 0 }) {
   document.documentElement.innerHTML = html.replace(/<script[\s\S]*?<\/script>/g, '');
   const bus = new EventBus();
   const engine = {
@@ -60,7 +65,7 @@ function setup(options) {
   const { api, calls, state } = mockApi(options);
   const root = document.getElementById('screen-arena');
   root.hidden = false;
-  new PuzzleScreen({ engine, root, api, getDifficulty: () => 'normal', feedbackMs: { correct: 0, wrong: 0 } });
+  new PuzzleScreen({ engine, root, api, getDifficulty: () => 'normal', feedbackMs });
   return { bus, engine, calls, state, body: () => document.querySelector('[data-arena="body"]') };
 }
 
@@ -216,6 +221,42 @@ describe('A puzzle level', () => {
     await openLevel(ctx);
     document.querySelector('[data-arena="quit"]').click();
     expect(ctx.engine.quitToMenu).toHaveBeenCalled();
+  });
+});
+
+describe('Backup question while the Banana API is down', () => {
+  test('shows the Open Trivia DB question, 4 options, a clear label and the licence credit', async () => {
+    const ctx = setup({ backup: true });
+    await openLevel(ctx);
+    const body = ctx.body();
+    expect(body.querySelector('img')).toBeNull();
+    expect(body.querySelector('.trivia-question').textContent).toBe('Which number is 0?');
+    expect([...body.querySelectorAll('.trivia-option')].map((b) => b.textContent)).toEqual(['1 0', '2 x', '3 y', '4 z']);
+    expect(body.querySelector('.badge.backup').textContent).toBe('Backup: Open Trivia DB · 70 ms');
+    expect(body.textContent).toMatch(/Banana API is unavailable right now/);
+    expect(body.querySelector('.trivia-credit').textContent).toMatch(/Open Trivia Database, licensed CC BY-SA 4.0/);
+    expect(body.querySelector('.trivia-credit a').getAttribute('href')).toBe('https://opentdb.com/');
+  });
+
+  test('keys 1-4 answer; other number keys are ignored', async () => {
+    const ctx = setup({ backup: true });
+    await openLevel(ctx);
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: '7' }));
+    await flush();
+    expect(ctx.engine.onPuzzleAnswer).not.toHaveBeenCalled();
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: '1' }));
+    await flush();
+    expect(ctx.engine.onPuzzleAnswer).toHaveBeenCalledWith(expect.objectContaining({ correct: true }));
+  });
+
+  test('a wrong answer names the right option', async () => {
+    // Feedback stays on screen (no automatic advance) so it can be read.
+    const ctx = setup({ backup: true }, { correct: 60000, wrong: 60000 });
+    await openLevel(ctx);
+    await pressDigit(3);
+    expect(ctx.engine.onPuzzleAnswer).toHaveBeenCalledWith(expect.objectContaining({ correct: false, correctAnswer: 1 }));
+    expect(ctx.body().textContent).toMatch(/The answer was option 1 \(0\)/);
+    await click('Next puzzle'); // also cancels the automatic advance
   });
 });
 

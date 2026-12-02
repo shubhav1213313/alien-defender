@@ -170,6 +170,22 @@
 .badge.live { background: rgba(57, 243, 196, 0.15); color: var(--accent); border: 1px solid var(--accent); }
 .badge.offline { background: rgba(255, 159, 28, 0.15); color: #ff9f1c; border: 1px solid #ff9f1c; }
 .badge.cached { background: rgba(166, 77, 255, 0.15); color: var(--purple); border: 1px solid var(--purple); }
+.badge.backup { background: rgba(255, 159, 28, 0.15); color: #ff9f1c; border: 1px solid #ff9f1c; }
+
+/* Backup question from Open Trivia DB (only while the Banana API is down). */
+.trivia-question { margin: 6px 0; max-width: 560px; font-size: 1.15rem; font-weight: 600; }
+.trivia-options { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; width: min(100%, 560px); }
+@media (max-width: 560px) { .trivia-options { grid-template-columns: 1fr; } }
+.trivia-option {
+  padding: 10px 12px; font: inherit; text-align: left; color: var(--fg); cursor: pointer;
+  background: rgba(255, 255, 255, 0.08); border: 1px solid rgba(255, 209, 102, 0.6); border-radius: 6px;
+}
+.trivia-option strong { color: #ffd166; margin-right: 6px; }
+.trivia-option:hover:not(:disabled), .trivia-option:focus-visible { background: #ffd166; color: #04121a; outline: none; }
+.trivia-option:hover:not(:disabled) strong, .trivia-option:focus-visible strong { color: #04121a; }
+.trivia-option:disabled { opacity: 0.4; cursor: default; }
+.trivia-credit { margin: 0; font-size: 0.72rem; color: var(--muted); }
+.trivia-credit a { color: var(--accent); }
 
 .arena-timer { position: relative; width: min(100%, 520px); height: 10px; background: rgba(255, 255, 255, 0.1); border-radius: 5px; }
 .arena-timer-fill { height: 100%; background: var(--accent); border-radius: 5px; transition: width 0.2s linear; }
