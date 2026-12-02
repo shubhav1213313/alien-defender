@@ -57,8 +57,10 @@ export class ApiStatusIndicator {
 
   async refresh() {
     try {
-      const { banana, quotes } = await this.api('/api/status');
-      this.element.textContent = `${ApiStatusIndicator.describe('Banana', banana)} · ${ApiStatusIndicator.describe('ZenQuotes', quotes)}`;
+      const { banana, trivia, quotes } = await this.api('/api/status');
+      // The backup is only mentioned once it has actually been used.
+      const backup = trivia && trivia.source ? ` · ${ApiStatusIndicator.describe('Backup (Open Trivia DB)', trivia)}` : '';
+      this.element.textContent = `${ApiStatusIndicator.describe('Banana', banana)}${backup} · ${ApiStatusIndicator.describe('ZenQuotes', quotes)}`;
       this.element.classList.toggle('degraded', Boolean(banana.error || quotes.error));
     } catch {
       this.element.textContent = 'APIs: status unavailable';

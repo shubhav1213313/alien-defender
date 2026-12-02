@@ -52,7 +52,8 @@ export class PuzzleScreen {
     // Number keys 0-9 answer the puzzle on screen; H asks for a hint.
     keyTarget.addEventListener('keydown', (e) => {
       if (this.root.hidden) return;
-      if (this.answerable && /^[0-9]$/.test(e.key)) {
+      const trivia = this.question && this.question.type === 'trivia';
+      if (this.answerable && (trivia ? /^[1-4]$/ : /^[0-9]$/).test(e.key)) {
         e.preventDefault();
         this.submit(Number(e.key));
       } else if (this.answerable && (e.key === 'h' || e.key === 'H') && this.hintButton && !this.hintButton.disabled) {
@@ -159,15 +160,31 @@ export class PuzzleScreen {
       el('span', { class: 'lives', title: "Earth's shield" }, `Earth ${hearts(q.livesLeft, this.arena.lives)}`),
       el('span', { class: 'streak' }, `Streak ${q.streak}${multiplier > 1 ? ` (x${multiplier})` : ''}`),
       el('span', { class: 'points' }, `${q.points.toLocaleString()} pts`),
-      el('span', { class: 'badge live' }, `Live Banana API · ${q.latencyMs} ms`));
+      q.type === 'trivia'
+        ? el('span', { class: 'badge backup', title: 'The Banana API is unavailable, so a backup question is used' },
+          `Backup: Open Trivia DB${q.latencyMs ? ` · ${q.latencyMs} ms` : ''}`)
+        : el('span', { class: 'badge live' }, `Live Banana API · ${q.latencyMs} ms`));
+  }
+
+  // The answer choices: 0-9 for a Banana puzzle, options 1-4 for a backup
+  // Open Trivia DB question.
+  answerButtons(q) {
+    if (q.type === 'trivia') {
+      return q.options.map((option, i) => el('button', {
+        class: 'trivia-option', type: 'button', 'data-digit': i + 1, 'aria-label': `Answer ${i + 1}: ${option}`,
+        onclick: () => this.submit(i + 1),
+      }, el('strong', {}, `${i + 1}`), ` ${option}`));
+    }
+    return Array.from({ length: 10 }, (_, digit) => el('button', {
+      class: 'digit', type: 'button', 'data-digit': digit, 'aria-label': `Answer ${digit}`,
+      onclick: () => this.submit(digit),
+    }, String(digit)));
   }
 
   renderQuestion() {
     const q = this.question;
-    const buttons = Array.from({ length: 10 }, (_, digit) => el('button', {
-      class: 'digit', type: 'button', 'data-digit': digit, 'aria-label': `Answer ${digit}`,
-      onclick: () => this.submit(digit),
-    }, String(digit)));
+    const isTrivia = q.type === 'trivia';
+    const buttons = this.answerButtons(q);
     const hintText = el('p', { class: 'arena-hint', 'aria-live': 'polite' });
     this.hintButton = q.hintAvailable
       ? el('button', { class: 'btn small', type: 'button', onclick: () => this.useHint(this.hintButton, hintText) },
@@ -179,9 +196,19 @@ export class PuzzleScreen {
     this.body.replaceChildren(
       this.statusBar(q),
       el('div', { class: 'arena-timer' }, this.timerBar, this.timerText),
-      el('img', { class: 'arena-puzzle', src: q.image, alt: 'Banana mathematics puzzle: find the number hidden behind the banana' }),
-      el('p', { class: 'arena-ask' }, 'What number is hidden behind the banana?'),
-      el('div', { class: 'digit-pad', role: 'group', 'aria-label': 'Answer buttons 0 to 9' }, buttons),
+      ...(isTrivia
+        ? [
+          el('p', { class: 'arena-note' }, 'The Banana API is unavailable right now, so this is a backup maths question.'),
+          el('p', { class: 'trivia-question' }, q.question),
+          el('div', { class: 'trivia-options', role: 'group', 'aria-label': 'Answer options 1 to 4' }, buttons),
+          el('p', { class: 'trivia-credit' }, `${q.attribution.text} - `,
+            el('a', { href: q.attribution.url, target: '_blank', rel: 'noopener noreferrer' }, 'opentdb.com')),
+        ]
+        : [
+          el('img', { class: 'arena-puzzle', src: q.image, alt: 'Banana mathematics puzzle: find the number hidden behind the banana' }),
+          el('p', { class: 'arena-ask' }, 'What number is hidden behind the banana?'),
+          el('div', { class: 'digit-pad', role: 'group', 'aria-label': 'Answer buttons 0 to 9' }, buttons),
+        ]),
       this.hintButton,
       hintText,
     );
@@ -254,7 +281,9 @@ export class PuzzleScreen {
       detail = el('p', {}, this.kind === 'boss' ? 'A shield layer of the Mothership breaks!' : 'Earth\'s cannon destroys an alien ship!');
     } else {
       heading = el('h3', { class: 'feedback wrong' }, result.timedOut ? '⏱ Time ran out' : '✖ Not quite');
-      detail = el('p', {}, `The answer was ${result.correctAnswer}. The aliens strike Earth's shield: ${hearts(result.livesLeft, result.livesLeft + result.wrongCount)}`);
+      const q = this.question;
+      const answer = q && q.type === 'trivia' ? `option ${result.correctAnswer} (${q.options[result.correctAnswer - 1]})` : result.correctAnswer;
+      detail = el('p', {}, `The answer was ${answer}. The aliens strike Earth's shield: ${hearts(result.livesLeft, result.livesLeft + result.wrongCount)}`);
     }
     const button = el('button', { class: 'btn primary', type: 'button', onclick: () => { this.clearAdvance(); next(); } },
       result.completed ? 'See the result' : 'Next puzzle');

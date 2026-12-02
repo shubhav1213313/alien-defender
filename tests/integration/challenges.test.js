@@ -5,6 +5,7 @@ const { createTestApp } = require('../helpers/testApp');
 const { ChallengeService } = require('../../src/services/challengeService');
 const { PuzzleService } = require('../../src/services/puzzleService');
 const { BananaApiError } = require('../../src/services/bananaService');
+const { TriviaService } = require('../../src/services/triviaService');
 
 const SOLUTIONS = [2, 8, 5];
 
@@ -169,6 +170,55 @@ describe('Banana API outage (no fabricated puzzles)', () => {
     const retry = await request(app).get(`/api/challenges/${id}/question`);
     expect(retry.status).toBe(200);
     expect(retry.body.data.source).toBe('banana');
+  });
+});
+
+describe('Backup puzzle API: Open Trivia DB while the Banana API is down', () => {
+  function appWithBackup({ bananaDown = true } = {}) {
+    const trivia = new TriviaService({
+      fetchQuestions: async () => ({
+        latencyMs: 55,
+        questions: [1, 2, 3, 4, 5].map((n) => ({ question: `What is ${n} x 1?`, correct: String(n), incorrect: ['70', '80', '90'] })),
+      }),
+    });
+    const puzzles = new PuzzleService({
+      fetchPuzzle: async () => {
+        if (bananaDown) throw new BananaApiError('Banana API timed out after 4000ms', 'TIMEOUT');
+        return { image: 'data:image/png;base64,AAAA', solution: 3, source: 'banana', latencyMs: 9 };
+      },
+      backup: trivia,
+      logger: { warn: () => {} },
+    });
+    return createTestApp({ puzzleService: puzzles, challengeService: new ChallengeService({ puzzleProvider: puzzles }) }).app;
+  }
+
+  test('the level goes on with labelled Open Trivia DB questions, answered with 1-4', async () => {
+    const app = appWithBackup();
+    const id = await start(app);
+    const q = await request(app).get(`/api/challenges/${id}/question`).expect(200);
+    expect(q.body.data).toMatchObject({ type: 'trivia', source: 'opentdb', image: null, latencyMs: 55,
+      attribution: { url: 'https://opentdb.com/' } });
+    const n = Number(q.body.data.question.match(/What is (\d)/)[1]);
+    const option = q.body.data.options.indexOf(String(n)) + 1;
+    const a = await request(app).post(`/api/challenges/${id}/answer`).send({ questionIndex: 0, answer: option }).expect(200);
+    expect(a.body.data).toMatchObject({ correct: true, correctAnswer: option, livesLeft: 3 });
+  });
+
+  test('GET /api/status reports the Banana outage and the backup in use', async () => {
+    const app = appWithBackup();
+    const id = await start(app);
+    await request(app).get(`/api/challenges/${id}/question`).expect(200);
+    const { body } = await request(app).get('/api/status').expect(200);
+    expect(body.data.banana).toMatchObject({ source: 'banana', error: 'TIMEOUT' });
+    expect(body.data.trivia).toMatchObject({ source: 'opentdb', latencyMs: 55, error: null });
+  });
+
+  test('while the Banana API works, the backup is never used', async () => {
+    const app = appWithBackup({ bananaDown: false });
+    const id = await start(app);
+    const q = await request(app).get(`/api/challenges/${id}/question`).expect(200);
+    expect(q.body.data).toMatchObject({ type: 'banana', source: 'banana' });
+    expect((await request(app).get('/api/status')).body.data.trivia).toMatchObject({ source: null });
   });
 });
 

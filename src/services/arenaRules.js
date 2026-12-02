@@ -166,7 +166,8 @@ function describeChallenge(kind, wave, difficulty = 'normal') {
       ? `BREAK ALL ${BOSS_LAYERS} SHIELD LAYERS OF THE MOTHERSHIP`
       : `LEVEL ${wave} · ${rules.name.toUpperCase()} · SOLVE 10 BANANA PUZZLES`,
     note: 'Every puzzle comes live from the Banana API, which has no difficulty setting - '
-      + 'later levels are harder only because of shorter time limits and fewer hints.',
+      + 'later levels are harder only because of shorter time limits and fewer hints. '
+      + 'If the Banana API is down, maths questions from the Open Trivia Database are used as a clearly labelled backup.',
   };
 }
 

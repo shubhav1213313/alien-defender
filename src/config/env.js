@@ -24,6 +24,7 @@ const config = {
   apis: {
     bananaTimeoutMs: int(process.env.BANANA_API_TIMEOUT_MS, 4000),
     quotesTimeoutMs: int(process.env.QUOTES_API_TIMEOUT_MS, 3000),
+    triviaTimeoutMs: int(process.env.TRIVIA_API_TIMEOUT_MS, 4000),
   },
 };
 
