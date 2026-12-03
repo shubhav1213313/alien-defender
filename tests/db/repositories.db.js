@@ -8,6 +8,7 @@ const request = require('supertest');
 const config = require('../../src/config/env');
 const { migrate } = require('../../scripts/migrate');
 const { createApp, createRepositories } = require('../../src/app');
+const { createPool } = require('../../src/db/pool');
 
 const TEST_DB = 'alien_defender_test';
 jest.setTimeout(60000);
@@ -20,7 +21,7 @@ beforeAll(async () => {
   await admin.query(`DROP DATABASE IF EXISTS \`${TEST_DB}\``);
   await admin.end();
   await migrate({ database: TEST_DB, log: () => {} });
-  pool = mysql.createPool({ host: config.db.host, port: config.db.port, user: config.db.user, password: config.db.password, database: TEST_DB, timezone: 'Z', connectionLimit: 5 });
+  pool = createPool({ database: TEST_DB, connectionLimit: 5 });
   repos = createRepositories(pool);
 });
 
@@ -38,6 +39,41 @@ describe('Migration', () => {
 
   test('running it again applies nothing', async () => {
     expect(await migrate({ database: TEST_DB, log: () => {} })).toBe(0);
+  });
+});
+
+describe('Time zone', () => {
+  // Regression: MySQL wrote times in the machine's zone (Nepal, +05:45) but
+  // the app read them as UTC, so every game lasted "0 s" and finished games
+  // were rejected as implausible.
+  test('a game started now is read back as starting now, not hours in the future', async () => {
+    const [[user]] = await pool.query("SELECT id FROM users LIMIT 1");
+    const userId = user ? user.id : await repos.users.create({ username: 'tz_pilot', email: 'tz@example.com', passwordHash: 'x' });
+    const id = await repos.games.startSession(userId, 'easy');
+    const { startedAt } = await repos.games.findSession(id);
+    expect(Math.abs(Date.now() - new Date(startedAt).getTime())).toBeLessThan(60 * 1000);
+  });
+});
+
+describe('UserRepository credentials', () => {
+  test('updates email and password hash, and ends only that user\'s other sessions', async () => {
+    const a = await repos.users.create({ username: 'cred_a', email: 'cred_a@example.com', passwordHash: 'old' });
+    const b = await repos.users.create({ username: 'cred_b', email: 'cred_b@example.com', passwordHash: 'old' });
+    const expires = Math.floor(Date.now() / 1000) + 3600;
+    await pool.query('INSERT INTO sessions (session_id, expires, data) VALUES ?', [[
+      ['sa1', expires, JSON.stringify({ cookie: {}, userId: a })],
+      ['sa2', expires, JSON.stringify({ cookie: {}, userId: a })],
+      ['sb1', expires, JSON.stringify({ cookie: {}, userId: b })],
+      ['guest', expires, JSON.stringify({ cookie: {} })],
+    ]]);
+    await repos.users.updateEmail(a, 'cred_new@example.com');
+    await repos.users.updatePasswordHash(a, 'new-hash');
+    expect(await repos.users.endSessions(a, 'sa2')).toBe(1);
+    const [left] = await pool.query("SELECT session_id FROM sessions WHERE session_id IN ('sa1','sa2','sb1','guest') ORDER BY session_id");
+    expect(left.map((r) => r.session_id)).toEqual(['guest', 'sa2', 'sb1']);
+    const found = await repos.users.findForLogin('cred_new@example.com');
+    expect(found).toMatchObject({ id: a, passwordHash: 'new-hash' });
+    await pool.query("DELETE FROM sessions WHERE session_id IN ('sa2','sb1','guest')");
   });
 });
 
