@@ -10,7 +10,7 @@ import { ScoreManager } from './ScoreManager.js';
 import { getDifficulty } from './DifficultySettings.js';
 import { AbilityManager } from './AbilityManager.js';
 import { EarthRenderer } from './EarthRenderer.js';
-import { PuzzleScene, SCENE } from './PuzzleScene.js';
+import { PuzzleScene, SCENE, fleetSize } from './PuzzleScene.js';
 
 const BANNER_SECONDS = 2.5;
 export const TOTAL_LEVELS = 5;
@@ -27,7 +27,7 @@ const ENERGY_TO_SCORE = 10; // leftover energy converts to points at the end
 export const VOID_STORM = Object.freeze({ interval: 0.4, targetsPerStrike: 3, damage: 3 });
 
 // Owns the requestAnimationFrame loop and the game flow:
-//   LEVEL n banner -> PUZZLE (10 live Banana puzzles, run by the puzzle
+//   LEVEL n banner -> PUZZLE (5 live Banana puzzles in level 1, 10 later, run by the puzzle
 //   screen and the server) -> BONUS ROUND banner -> 30 s shooter round ->
 //   LEVEL n+1 ... -> after level 5 the Mothership puzzle battle -> victory.
 // Three wrong answers in a level (Earth's 3 lives) end the game.
@@ -250,7 +250,7 @@ export class GameEngine {
 
   beginLevel(level) {
     this.level = level;
-    this.showBanner(`LEVEL ${level}`, `${LEVEL_NAMES[level]} · 10 Banana puzzles`, 'puzzle');
+    this.showBanner(`LEVEL ${level}`, `${LEVEL_NAMES[level]} · ${fleetSize(level)} Banana puzzles`, 'puzzle');
   }
 
   beginBoss() {
@@ -602,7 +602,7 @@ export class GameEngine {
     ctx.fillStyle = this.earth.lives > 1 ? '#7bdff2' : '#ff4d6d';
     ctx.fillText(`EARTH SHIELD ${'♥'.repeat(this.earth.lives)}${'♡'.repeat(this.earth.maxLives - this.earth.lives)}`, x, 76);
     ctx.fillStyle = '#9fb3d9';
-    ctx.fillText(this.scene.kind === 'boss' ? `SHIELD LAYERS ${this.scene.layers}/10` : `ALIEN FLEET ${this.scene.aliensLeft}/10`, x, 98);
+    ctx.fillText(this.scene.kind === 'boss' ? `SHIELD LAYERS ${this.scene.layers}/10` : `ALIEN FLEET ${this.scene.aliensLeft}/${this.scene.fleetSize}`, x, 98);
     ctx.restore();
   }
 

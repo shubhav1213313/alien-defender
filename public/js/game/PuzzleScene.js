@@ -5,7 +5,7 @@ import { Boss } from './Boss.js';
 // The story strip shown NEXT TO the Banana puzzle (the right part of the
 // canvas; the puzzle panel covers the left part). It never decides anything:
 // the server says whether an answer was right, and this scene only shows it.
-//   level - a fleet of 10 aliens descends towards Earth. Every correct
+//   level - a fleet of aliens (5 in level 1, 10 later) descends towards Earth. Every correct
 //           answer fires Earth's cannon and destroys one alien; every wrong
 //           answer (or timeout) lets the fleet move one step closer and hit
 //           Earth's shield. Three steps and the fleet reaches Earth.
@@ -18,7 +18,12 @@ export const SCENE = Object.freeze({
   stepHeight: 95, // how far the fleet moves per wrong answer
 });
 
-export const FLEET_SIZE = 10;
+// One alien per puzzle. Mirrors `puzzles` in src/services/arenaRules.js
+// (the server's rules decide the game; a test keeps the two in step).
+export const FLEET_SIZE_BY_LEVEL = Object.freeze({ 1: 5, 2: 10, 3: 10, 4: 10, 5: 10 });
+export function fleetSize(level) {
+  return FLEET_SIZE_BY_LEVEL[level] || 10;
+}
 export const BOSS_LAYERS = 10;
 const LASER_SECONDS = 0.35;
 const CANNON = Object.freeze({ x: SCENE.left + SCENE.width / 2, y: EARTH.horizonY - 6 });
@@ -46,6 +51,7 @@ export class PuzzleScene {
     this.fleet = [];
     this.boss = null;
     this.layers = 0;
+    this.fleetSize = 0;
     this.steps = 0; // wrong answers so far (the fleet's distance travelled)
     this.offsetY = 0; // animated towards steps * stepHeight
     this.lasers = [];
@@ -72,7 +78,8 @@ export class PuzzleScene {
     const types = FLEET_TYPES[level] || FLEET_TYPES[1];
     const columns = 5;
     const gapX = SCENE.width / (columns + 1);
-    for (let i = 0; i < FLEET_SIZE; i += 1) {
+    this.fleetSize = fleetSize(level);
+    for (let i = 0; i < this.fleetSize; i += 1) {
       const col = i % columns;
       const row = Math.floor(i / columns);
       const alien = this.createEnemy(types[i % types.length], SCENE.left + gapX * (col + 1), SCENE.fleetTop + row * 46);

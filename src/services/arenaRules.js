@@ -1,8 +1,10 @@
 // Rules of the Banana puzzle campaign - the core of the game.
 //
-//   level - puzzle levels 1-5. Each level is 10 live Banana API puzzles.
-//           Earth's shield has 3 lives: every wrong answer (or timeout)
-//           costs one. Finish all 10 with a life left to pass the level.
+//   level - puzzle levels 1-5. Level 1 is 5 live Banana API puzzles (one
+//           per alien) on every difficulty; levels 2-5 are 10. Earth's
+//           shield has 3 lives: every wrong answer (or timeout) costs one.
+//           Pass by answering at least `passCorrect` puzzles correctly
+//           (3 of 5 in level 1, 8 of 10 later) - i.e. with a life left.
 //   boss  - the final Mothership after level 5. Its shield has 10 layers;
 //           every correct answer breaks one. 3 wrong answers and Earth falls.
 //
@@ -18,11 +20,12 @@ const LIVES = 3;
 const BOSS_LAYERS = 10;
 
 const LEVELS = Object.freeze({
-  1: Object.freeze({ name: 'Cadet', timeLimitSeconds: 60, hints: 3, hintPenalty: 0 }),
-  2: Object.freeze({ name: 'Pilot', timeLimitSeconds: 45, hints: 2, hintPenalty: 0 }),
-  3: Object.freeze({ name: 'Captain', timeLimitSeconds: 35, hints: 1, hintPenalty: 0 }),
-  4: Object.freeze({ name: 'Commander', timeLimitSeconds: 25, hints: 1, hintPenalty: 100 }),
-  5: Object.freeze({ name: 'Earth Defender', timeLimitSeconds: 20, hints: 0, hintPenalty: 0 }),
+  // puzzles = aliens in the fleet; passCorrect = aliens to destroy to pass.
+  1: Object.freeze({ name: 'Cadet', puzzles: 5, passCorrect: 3, timeLimitSeconds: 60, hints: 3, hintPenalty: 0 }),
+  2: Object.freeze({ name: 'Pilot', puzzles: 10, passCorrect: 8, timeLimitSeconds: 45, hints: 2, hintPenalty: 0 }),
+  3: Object.freeze({ name: 'Captain', puzzles: 10, passCorrect: 8, timeLimitSeconds: 35, hints: 1, hintPenalty: 0 }),
+  4: Object.freeze({ name: 'Commander', puzzles: 10, passCorrect: 8, timeLimitSeconds: 25, hints: 1, hintPenalty: 100 }),
+  5: Object.freeze({ name: 'Earth Defender', puzzles: 10, passCorrect: 8, timeLimitSeconds: 20, hints: 0, hintPenalty: 0 }),
 });
 
 const BOSS = Object.freeze({ name: 'Mothership', timeLimitSeconds: 30, hints: 0, hintPenalty: 0 });
@@ -67,10 +70,11 @@ function rulesFor(kind, wave, difficulty = 'normal') {
     kind,
     wave,
     name: base.name,
-    // A level is exactly 10 puzzles; the boss lasts until 10 layers break
-    // or 3 lives are lost (so at most 12 puzzles).
-    maxQuestions: isBoss ? BOSS_LAYERS + LIVES - 1 : 10,
-    targetCorrect: isBoss ? BOSS_LAYERS : 10,
+    // A level is a fixed number of puzzles (5 in level 1, else 10); the
+    // boss lasts until 10 layers break or 3 lives are lost (at most 12).
+    maxQuestions: isBoss ? BOSS_LAYERS + LIVES - 1 : base.puzzles,
+    targetCorrect: isBoss ? BOSS_LAYERS : base.puzzles,
+    passCorrect: isBoss ? BOSS_LAYERS : base.passCorrect,
     lives: LIVES,
     timeLimitSeconds: Math.round(base.timeLimitSeconds * factor),
     hints: base.hints,
@@ -92,7 +96,7 @@ function pointsForAnswer(rules, { secondsRemaining, streak }) {
   return (rules.basePoints + speedBonus) * streakMultiplier(streak);
 }
 
-// Has the challenge ended? A level ends after 10 puzzles or when Earth's
+// Has the challenge ended? A level ends after its last puzzle or when Earth's
 // lives run out; the boss ends when its shield breaks or the lives run out.
 function isFinished(rules, { answered, correct, wrong }) {
   return wrong >= rules.lives || correct >= rules.targetCorrect || answered >= rules.maxQuestions;
@@ -100,13 +104,14 @@ function isFinished(rules, { answered, correct, wrong }) {
 
 function isPassed(rules, { correct, wrong }) {
   if (wrong >= rules.lives) return false;
-  return rules.kind === 'boss' ? correct >= rules.targetCorrect : true;
+  return correct >= rules.passCorrect;
 }
 
-// Stars for a passed level: 10/10 = 3, 9/10 = 2, 8/10 = 1.
+// Stars for a passed level: all correct = 3, one miss = 2, two misses = 1
+// (5/5, 4/5, 3/5 in level 1; 10/10, 9/10, 8/10 later).
 function starsFor(rules, { correct, passed }) {
   if (!passed || rules.kind !== 'level') return 0;
-  return Math.max(1, Math.min(3, correct - 7));
+  return Math.max(1, Math.min(3, 3 - (rules.maxQuestions - correct)));
 }
 
 function abilitiesForStreak(bestStreak) {
@@ -156,6 +161,7 @@ function describeChallenge(kind, wave, difficulty = 'normal') {
     difficulty,
     questions: rules.maxQuestions,
     targetCorrect: rules.targetCorrect,
+    passCorrect: rules.passCorrect,
     lives: rules.lives,
     timeLimitSeconds: rules.timeLimitSeconds,
     hints: rules.hints,
@@ -164,7 +170,7 @@ function describeChallenge(kind, wave, difficulty = 'normal') {
     streakAbilities: isBoss ? [] : STREAK_ABILITIES.map(({ streak, id, name, slot }) => ({ streak, id, name, slot })),
     preview: isBoss
       ? `BREAK ALL ${BOSS_LAYERS} SHIELD LAYERS OF THE MOTHERSHIP`
-      : `LEVEL ${wave} · ${rules.name.toUpperCase()} · SOLVE 10 BANANA PUZZLES`,
+      : `LEVEL ${wave} · ${rules.name.toUpperCase()} · ${rules.maxQuestions} ALIENS · SOLVE ${rules.maxQuestions} BANANA PUZZLES`,
     note: 'Every puzzle comes live from the Banana API, which has no difficulty setting - '
       + 'later levels are harder only because of shorter time limits and fewer hints. '
       + 'If the Banana API is down, maths questions from the Open Trivia Database are used as a clearly labelled backup.',

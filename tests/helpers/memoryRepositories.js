@@ -118,7 +118,7 @@ function createMemoryRepositories({ now = () => Date.now() } = {}) {
           correct: mine.reduce((n, q) => n + q.correct, 0),
           total: mine.reduce((n, q) => n + q.total, 0),
           bestStreak: mine.reduce((n, q) => Math.max(n, q.bestStreak || 0), 0),
-          perfectLevels: mine.filter((q) => q.kind === 'level' && q.correct === 10 && q.total === 10).length,
+          perfectLevels: mine.filter((q) => q.kind === 'level' && q.correct === q.total && q.correct === (q.wave === 1 ? 5 : 10)).length,
           bossWins: mine.filter((q) => q.kind === 'boss' && q.correct >= 10).length,
           flawlessHardBoss: mine.filter((q) => q.kind === 'boss' && q.difficulty === 'hard' && q.correct >= 10 && q.correct === q.total).length,
         };

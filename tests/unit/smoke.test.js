@@ -76,7 +76,8 @@ test.each(['easy', 'normal', 'hard'])('%s: perfect answers win the campaign: 5 l
   const { engine, log } = await playFullGame({ difficulty, answer: always });
   expect(engine.state.state).toBe(GameState.VICTORY);
   expect(log.stages).toEqual(['level:1', 'bonus:1', 'level:2', 'bonus:2', 'level:3', 'bonus:3', 'level:4', 'bonus:4', 'level:5', 'bonus:5', 'boss:5']);
-  expect(engine.stats).toMatchObject({ arenaCorrect: 60, arenaQuestions: 60, wavesCleared: 5, bossDefeated: true, bestStreak: 10 });
+  // Level 1 has 5 puzzles, levels 2-5 have 10, the Mothership 10: 55 in all.
+  expect(engine.stats).toMatchObject({ arenaCorrect: 55, arenaQuestions: 55, wavesCleared: 5, bossDefeated: true, bestStreak: 10 });
   expect(engine.stats.levelStars).toEqual([3, 3, 3, 3, 3]);
   // A 10-answer streak unlocks every ability.
   expect([...engine.abilities.slots.values()].sort()).toEqual(['empShockwave', 'hyperBlaster', 'plasmaShield', 'tripleBeam', 'voidStorm']);
@@ -85,8 +86,8 @@ test.each(['easy', 'normal', 'hard'])('%s: perfect answers win the campaign: 5 l
   expect(puzzlePoints).toBeGreaterThan(50000);
 });
 
-test('the minimum pass (8/10 in every level) still wins; the bonus rounds are never needed', async () => {
-  const { engine } = await playFullGame({ answer: (kind, wave, i) => kind === 'boss' ? i >= 2 : i < 8 });
+test('the minimum pass (3/5 in level 1, 8/10 later) still wins; the bonus rounds are never needed', async () => {
+  const { engine } = await playFullGame({ answer: (kind, wave, i) => (kind === 'boss' ? i >= 2 : i < (wave === 1 ? 3 : 8)) });
   expect(engine.state.state).toBe(GameState.VICTORY);
   expect(engine.stats.levelStars).toEqual([1, 1, 1, 1, 1]);
 });

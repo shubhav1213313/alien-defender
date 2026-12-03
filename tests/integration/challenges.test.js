@@ -49,7 +49,7 @@ describe('GET /api/challenges/rules', () => {
     expect(res.status).toBe(200);
     expect(res.body.data).toMatchObject({
       kind: 'level', wave: 2, name: 'Pilot', questions: 10, lives: 3, timeLimitSeconds: 45, hints: 2,
-      preview: 'LEVEL 2 · PILOT · SOLVE 10 BANANA PUZZLES',
+      preview: 'LEVEL 2 · PILOT · 10 ALIENS · SOLVE 10 BANANA PUZZLES',
     });
     expect(res.body.data.streakAbilities).toHaveLength(5);
   });
@@ -87,7 +87,7 @@ describe('Puzzle level lifecycle', () => {
     const app = appWith();
     const id = await start(app);
     const res = await request(app).get(`/api/challenges/${id}/question`);
-    expect(res.body.data).toMatchObject({ questionNumber: 1, maxQuestions: 10, source: 'banana', latencyMs: 250, livesLeft: 3 });
+    expect(res.body.data).toMatchObject({ questionNumber: 1, maxQuestions: 5, source: 'banana', latencyMs: 250, livesLeft: 3 });
     expect(res.body.data.image).toMatch(/^data:image\/png;base64,/);
     expect(JSON.stringify(res.body)).not.toMatch(/solution/);
   });

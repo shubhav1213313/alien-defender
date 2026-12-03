@@ -59,7 +59,7 @@ describe('Answer streaks unlock abilities in the game', () => {
     const engine = new GameEngine({ input: fakeInput() });
     engine.startGame();
     skipBanner(engine);
-    const reward = calculateRewards({ kind: 'level', wave: 1, correct: 9, answered: 10, wrong: 1, bestStreak: 7, points: 2000 });
+    const reward = calculateRewards({ kind: 'level', wave: 2, correct: 9, answered: 10, wrong: 1, bestStreak: 7, points: 2000 });
     engine.applyArenaRewards('a1', reward);
     expect([1, 2, 3, 4, 5].map((slot) => engine.abilities.slotInfo(slot) && engine.abilities.slotInfo(slot).id))
       .toEqual(['plasmaShield', 'hyperBlaster', 'tripleBeam', null, null]);

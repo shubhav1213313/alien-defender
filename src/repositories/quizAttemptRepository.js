@@ -30,7 +30,7 @@ class QuizAttemptRepository {
       `SELECT COALESCE(SUM(correct), 0) AS correct,
               COALESCE(SUM(total), 0) AS total,
               COALESCE(MAX(best_streak), 0) AS bestStreak,
-              COALESCE(SUM(kind = 'level' AND correct = 10 AND total = 10), 0) AS perfectLevels,
+              COALESCE(SUM(kind = 'level' AND correct = total AND correct = IF(wave = 1, 5, 10)), 0) AS perfectLevels,
               COALESCE(SUM(kind = 'boss' AND correct >= 10), 0) AS bossWins,
               COALESCE(SUM(kind = 'boss' AND difficulty = 'hard' AND correct >= 10 AND correct = total), 0) AS flawlessHardBoss
        FROM quiz_attempts WHERE user_id = ?`,

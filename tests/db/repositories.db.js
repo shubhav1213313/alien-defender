@@ -145,13 +145,15 @@ describe('GameRepository + QuizAttemptRepository + AchievementRepository', () =>
 
   test('puzzle totals per session and per user', async () => {
     const s = await repos.games.startSession(userId, 'normal');
-    await repos.quizAttempts.record({ userId, gameSessionId: s, kind: 'level', wave: 1, difficulty: 'normal', correct: 10, total: 10, bestStreak: 10, points: 4200 });
+    await repos.quizAttempts.record({ userId, gameSessionId: s, kind: 'level', wave: 3, difficulty: 'normal', correct: 10, total: 10, bestStreak: 10, points: 4200 });
+    // Level 1 has 5 puzzles: 5/5 is perfect too (correct 33 / total 35 below).
+    await repos.quizAttempts.record({ userId, gameSessionId: s, kind: 'level', wave: 1, difficulty: 'normal', correct: 5, total: 5, bestStreak: 5, points: 1500 });
     await repos.quizAttempts.record({ userId, gameSessionId: s, kind: 'level', wave: 2, difficulty: 'normal', correct: 8, total: 10, bestStreak: 6, points: 3100 });
     await repos.quizAttempts.record({ userId, gameSessionId: s, kind: 'boss', wave: 5, difficulty: 'hard', correct: 10, total: 10, bestStreak: 10, points: 9000 });
     await expect(repos.quizAttempts.record({ userId, gameSessionId: s, kind: 'upgradeBay', wave: 1, difficulty: 'easy', correct: 0, total: 2 })).rejects.toThrow();
-    expect(await repos.quizAttempts.totalsForSession(s)).toEqual({ correct: 28, total: 30 });
+    expect(await repos.quizAttempts.totalsForSession(s)).toEqual({ correct: 33, total: 35 });
     expect(await repos.quizAttempts.userTotals(userId)).toEqual({
-      correct: 28, total: 30, bestStreak: 10, perfectLevels: 1, bossWins: 1, flawlessHardBoss: 1,
+      correct: 33, total: 35, bestStreak: 10, perfectLevels: 2, bossWins: 1, flawlessHardBoss: 1,
     });
   });
 

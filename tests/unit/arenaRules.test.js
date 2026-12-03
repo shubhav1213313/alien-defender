@@ -11,10 +11,23 @@ describe('Puzzle levels (kind "level")', () => {
     expect(rulesFor('level', 4).hintPenalty).toBe(100);
   });
 
-  test('every level is exactly 10 puzzles with 3 lives', () => {
-    for (const level of [1, 2, 3, 4, 5]) {
-      expect(rulesFor('level', level)).toMatchObject({ maxQuestions: 10, targetCorrect: 10, lives: LIVES });
+  test('level 1 is 5 puzzles (3 correct to pass) on every difficulty; levels 2-5 are 10 (8 to pass)', () => {
+    for (const difficulty of ['easy', 'normal', 'hard']) {
+      expect(rulesFor('level', 1, difficulty)).toMatchObject({ maxQuestions: 5, targetCorrect: 5, passCorrect: 3, lives: LIVES });
     }
+    for (const level of [2, 3, 4, 5]) {
+      expect(rulesFor('level', level)).toMatchObject({ maxQuestions: 10, targetCorrect: 10, passCorrect: 8, lives: LIVES });
+    }
+  });
+
+  test('level 1: 3 of 5 correct passes, 2 of 5 fails; it ends after the 5th puzzle', () => {
+    const rules = rulesFor('level', 1);
+    expect(isFinished(rules, { answered: 4, correct: 3, wrong: 1 })).toBe(false);
+    expect(isFinished(rules, { answered: 5, correct: 3, wrong: 2 })).toBe(true);
+    expect(calculateRewards({ kind: 'level', wave: 1, correct: 3, answered: 5, wrong: 2 })).toMatchObject({ passed: true, stars: 1, livesLeft: 1 });
+    expect(calculateRewards({ kind: 'level', wave: 1, correct: 5, answered: 5, wrong: 0 })).toMatchObject({ passed: true, stars: 3 });
+    expect(calculateRewards({ kind: 'level', wave: 1, correct: 4, answered: 5, wrong: 1 })).toMatchObject({ passed: true, stars: 2 });
+    expect(calculateRewards({ kind: 'level', wave: 1, correct: 2, answered: 5, wrong: 3 })).toMatchObject({ passed: false, stars: 0 });
   });
 
   test('difficulty changes the time per puzzle', () => {
@@ -31,7 +44,7 @@ describe('Puzzle levels (kind "level")', () => {
   });
 
   test('stars: 10/10 = 3, 9/10 = 2, 8/10 = 1, failed = 0', () => {
-    const rules = rulesFor('level', 1);
+    const rules = rulesFor('level', 2);
     expect(starsFor(rules, { correct: 10, passed: true })).toBe(3);
     expect(starsFor(rules, { correct: 9, passed: true })).toBe(2);
     expect(starsFor(rules, { correct: 8, passed: true })).toBe(1);
@@ -77,7 +90,7 @@ describe('calculateRewards', () => {
   });
 
   test('a failed level (3 wrong answers) gives no clear bonus and no stars', () => {
-    const r = calculateRewards({ kind: 'level', wave: 1, correct: 4, answered: 7, wrong: 3, bestStreak: 4, points: 900 });
+    const r = calculateRewards({ kind: 'level', wave: 2, correct: 4, answered: 7, wrong: 3, bestStreak: 4, points: 900 });
     expect(r).toMatchObject({ passed: false, stars: 0, livesLeft: 0, clearBonus: 0, scoreBonus: 900 });
   });
 
@@ -97,8 +110,9 @@ describe('calculateRewards', () => {
   });
 
   test('rejects impossible counts', () => {
-    expect(() => calculateRewards({ kind: 'level', wave: 1, correct: 11, answered: 11, wrong: 0 })).toThrow(/Invalid/);
-    expect(() => calculateRewards({ kind: 'level', wave: 1, correct: 5, answered: 9, wrong: 1 })).toThrow(/equal/);
+    expect(() => calculateRewards({ kind: 'level', wave: 2, correct: 11, answered: 11, wrong: 0 })).toThrow(/Invalid/);
+    expect(() => calculateRewards({ kind: 'level', wave: 1, correct: 6, answered: 6, wrong: 0 })).toThrow(/Invalid/);
+    expect(() => calculateRewards({ kind: 'level', wave: 2, correct: 5, answered: 9, wrong: 1 })).toThrow(/equal/);
     expect(() => calculateRewards({ kind: 'special', wave: 1, correct: 1, answered: 1, wrong: 0 })).toThrow(/Unknown/);
   });
 });
@@ -106,8 +120,9 @@ describe('calculateRewards', () => {
 describe('describeChallenge', () => {
   test('a level intro names the level and lists the streak abilities', () => {
     const d = describeChallenge('level', 3, 'hard');
-    expect(d).toMatchObject({ name: 'Captain', questions: 10, lives: 3, timeLimitSeconds: 26, hints: 1 });
-    expect(d.preview).toBe('LEVEL 3 · CAPTAIN · SOLVE 10 BANANA PUZZLES');
+    expect(d).toMatchObject({ name: 'Captain', questions: 10, passCorrect: 8, lives: 3, timeLimitSeconds: 26, hints: 1 });
+    expect(d.preview).toBe('LEVEL 3 · CAPTAIN · 10 ALIENS · SOLVE 10 BANANA PUZZLES');
+    expect(describeChallenge('level', 1, 'hard')).toMatchObject({ questions: 5, passCorrect: 3 });
     expect(d.streakAbilities.map((a) => a.streak)).toEqual([3, 5, 7, 9, 10]);
     expect(d.note).toMatch(/no difficulty setting/);
   });
@@ -115,4 +130,9 @@ describe('describeChallenge', () => {
   test('the boss intro explains the 10 shield layers', () => {
     expect(describeChallenge('boss', 5).preview).toBe('BREAK ALL 10 SHIELD LAYERS OF THE MOTHERSHIP');
   });
+});
+
+test('the browser alien fleet has one alien per puzzle of each level', async () => {
+  const { FLEET_SIZE_BY_LEVEL } = await import('../../public/js/game/PuzzleScene.js');
+  for (const level of [1, 2, 3, 4, 5]) expect(FLEET_SIZE_BY_LEVEL[level]).toBe(rulesFor('level', level).maxQuestions);
 });
