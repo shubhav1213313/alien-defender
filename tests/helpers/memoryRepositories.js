@@ -19,15 +19,16 @@ function createMemoryRepositories({ now = () => Date.now() } = {}) {
   const scores = [];
   const quiz = [];
   const unlocked = [];
+  const endedSessions = [];
   const pub = ({ passwordHash, ...u }) => ({ ...u });
 
   return {
-    data: { users, sessions, scores, quiz, unlocked },
+    data: { users, sessions, scores, quiz, unlocked, endedSessions },
     users: {
-      async create({ username, email, passwordHash, avatar }) {
+      async create({ username, email, passwordHash, avatar, role = 'player' }) {
         if (users.some((u) => u.username.toLowerCase() === username.toLowerCase())) throw duplicate('uq_users_username');
         if (users.some((u) => u.email === email)) throw duplicate('uq_users_email');
-        const user = { id: users.length + 1, username, email, passwordHash, role: 'player', avatar, createdAt: new Date(), lastLoginAt: null };
+        const user = { id: users.length + 1, username, email, passwordHash, role, avatar, createdAt: new Date(), lastLoginAt: null };
         users.push(user);
         return user.id;
       },
@@ -38,6 +39,18 @@ function createMemoryRepositories({ now = () => Date.now() } = {}) {
       async findForLogin(identifier) {
         const u = users.find((x) => x.username.toLowerCase() === identifier.toLowerCase() || x.email === identifier);
         return u ? { ...u } : null;
+      },
+      async updateEmail(id, email) {
+        if (users.some((u) => u.email === email && u.id !== id)) throw duplicate('uq_users_email');
+        users.find((x) => x.id === id).email = email;
+      },
+      async updatePasswordHash(id, passwordHash) {
+        users.find((x) => x.id === id).passwordHash = passwordHash;
+      },
+      // Sessions live in express-session's MemoryStore in tests; record the call.
+      async endSessions(id, keepSessionId) {
+        endedSessions.push({ id, keepSessionId });
+        return 0;
       },
       async updateLastLogin(id) {
         users.find((x) => x.id === id).lastLoginAt = new Date();

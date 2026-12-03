@@ -15,12 +15,15 @@ export class AccountUI {
     this.welcome = root.getElementById('menu-welcome');
     this.loginForm = root.getElementById('form-login');
     this.registerForm = root.getElementById('form-register');
+    this.adminLoginForm = root.getElementById('form-admin-login');
 
     root.querySelectorAll('[data-auth-tab]').forEach((tab) => {
       tab.addEventListener('click', () => this.showTab(tab.dataset.authTab));
     });
     this.loginForm.addEventListener('submit', (e) => this.submit(e, this.loginForm, '/api/auth/login'));
     this.registerForm.addEventListener('submit', (e) => this.submit(e, this.registerForm, '/api/auth/register'));
+    // An admin goes straight to the dashboard after signing in.
+    this.adminLoginForm.addEventListener('submit', (e) => this.submit(e, this.adminLoginForm, '/api/auth/admin-login', 'admin'));
   }
 
   // Restores the session after a page reload.
@@ -40,6 +43,8 @@ export class AccountUI {
     this.root.querySelectorAll('[data-guest-only]').forEach((n) => { n.hidden = Boolean(user); });
     // UI convenience only - the server enforces the admin role itself.
     this.root.querySelectorAll('[data-requires-admin]').forEach((n) => { n.hidden = !user || user.role !== 'admin'; });
+    // "Login as Admin" stays available to guests AND players (to switch to an admin account).
+    this.root.querySelectorAll('[data-hide-for-admin]').forEach((n) => { n.hidden = Boolean(user && user.role === 'admin'); });
     this.welcome.textContent = user
       ? `Welcome back, ${user.username}. Your scores and trophies are saved.`
       : 'Playing as guest - log in to save scores and unlock trophies.';
@@ -75,7 +80,7 @@ export class AccountUI {
     (name === 'login' ? this.loginForm : this.registerForm).querySelector('input').focus();
   }
 
-  async submit(event, form, path) {
+  async submit(event, form, path, nextPanel = null) {
     event.preventDefault();
     const button = form.querySelector('button[type="submit"]');
     const errorBox = form.querySelector('[data-form-error]');
@@ -87,7 +92,8 @@ export class AccountUI {
       const { user } = await this.api(path, { method: 'POST', body });
       form.reset();
       this.setUser(user);
-      this.panels.close();
+      if (nextPanel) this.panels.open(nextPanel);
+      else this.panels.close();
     } catch (err) {
       errorBox.textContent = err.message;
       for (const [field, text] of Object.entries(err.details || {})) {

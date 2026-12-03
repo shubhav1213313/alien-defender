@@ -17,6 +17,10 @@ function validatePassword(password) {
   return null;
 }
 
+function validateEmail(email) {
+  return typeof email === 'string' && email.length <= 254 && EMAIL.test(email) ? null : 'Enter a valid email address';
+}
+
 function validateRegistration(body = {}) {
   const errors = {};
   const username = typeof body.username === 'string' ? body.username.trim() : '';
@@ -24,7 +28,8 @@ function validateRegistration(body = {}) {
   const avatar = body.avatar === undefined ? 'falcon' : body.avatar;
 
   if (!USERNAME.test(username)) errors.username = 'Username must be 3-20 letters, numbers or underscores';
-  if (email.length > 254 || !EMAIL.test(email)) errors.email = 'Enter a valid email address';
+  const emailError = validateEmail(email);
+  if (emailError) errors.email = emailError;
   const passwordError = validatePassword(body.password);
   if (passwordError) errors.password = passwordError;
   if (!AVATARS.includes(avatar)) errors.avatar = `Avatar must be one of: ${AVATARS.join(', ')}`;
@@ -42,4 +47,23 @@ function validateLogin(body = {}) {
   return { identifier, password };
 }
 
-module.exports = { validateRegistration, validateLogin, validatePassword, AVATARS };
+// Admin edit of a user's login details: email and/or password, at least one.
+function validateCredentialChange(body = {}) {
+  const errors = {};
+  const change = {};
+  if (body.email !== undefined && body.email !== '') {
+    change.email = typeof body.email === 'string' ? body.email.trim().toLowerCase() : '';
+    const emailError = validateEmail(change.email);
+    if (emailError) errors.email = emailError;
+  }
+  if (body.password !== undefined && body.password !== '') {
+    const passwordError = validatePassword(body.password);
+    if (passwordError) errors.password = passwordError;
+    change.password = body.password;
+  }
+  if (Object.keys(errors).length) throw new AppError('Please fix the highlighted fields', 400, errors);
+  if (!Object.keys(change).length) throw new AppError('Enter a new email or a new password', 400);
+  return change;
+}
+
+module.exports = { validateRegistration, validateLogin, validatePassword, validateCredentialChange, AVATARS };

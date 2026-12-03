@@ -8,6 +8,8 @@ const ADMIN_ROUTES = [
   ['patch', '/api/admin/users/1/role'],
   ['get', '/api/admin/scores'],
   ['delete', '/api/admin/scores/1'],
+  ['post', '/api/admin/admins'],
+  ['patch', '/api/admin/users/2/credentials'],
 ];
 
 async function setup() {
@@ -114,5 +116,98 @@ describe('Admin actions', () => {
     await admin.delete(`/api/admin/scores/${scoreId}`).expect(200);
     expect(repositories.data.scores).toHaveLength(0);
     await admin.delete(`/api/admin/scores/${scoreId}`).expect(404);
+  });
+});
+
+describe('Login as Admin and adding admins', () => {
+  test('an admin can log in through /api/auth/admin-login', async () => {
+    const { app } = await setup();
+    const res = await request(app).post('/api/auth/admin-login').send({ identifier: 'chief_admin', password: 'Passw0rd!' });
+    expect(res.status).toBe(200);
+    expect(res.body.data.user).toMatchObject({ username: 'chief_admin', role: 'admin' });
+  });
+
+  test('a player with the right password is refused admin login and gets no session', async () => {
+    const { app } = await setup();
+    const agent = request.agent(app);
+    const res = await agent.post('/api/auth/admin-login').send({ identifier: 'plain_player', password: 'Passw0rd!' });
+    expect(res.status).toBe(403);
+    expect(res.body.error).toMatch(/admin access/);
+    const me = await agent.get('/api/auth/me').expect(200);
+    expect(me.body.data.user).toBeNull();
+  });
+
+  test('wrong password gives the usual 401', async () => {
+    const { app } = await setup();
+    const res = await request(app).post('/api/auth/admin-login').send({ identifier: 'chief_admin', password: 'nope12345' });
+    expect(res.status).toBe(401);
+  });
+
+  test('an admin can create a new admin account that can then log in as admin', async () => {
+    const { app, admin, repositories } = await setup();
+    const res = await admin.post('/api/admin/admins').send({ username: 'second_admin', email: 'second@example.com', password: 'Command3r', role: 'player' });
+    expect(res.status).toBe(201);
+    expect(res.body.data).toMatchObject({ username: 'second_admin', role: 'admin' });
+    expect(JSON.stringify(res.body)).not.toMatch(/password/i);
+    expect(repositories.data.users.find((u) => u.username === 'second_admin').passwordHash).not.toBe('Command3r');
+    await request(app).post('/api/auth/admin-login').send({ identifier: 'second_admin', password: 'Command3r' }).expect(200);
+  });
+
+  test('new admin credentials are validated and duplicates rejected', async () => {
+    const { admin } = await setup();
+    const bad = await admin.post('/api/admin/admins').send({ username: 'x', email: 'nope', password: 'short' });
+    expect(bad.status).toBe(400);
+    expect(Object.keys(bad.body.details).sort()).toEqual(['email', 'password', 'username']);
+    const dup = await admin.post('/api/admin/admins').send({ username: 'plain_player', email: 'new@example.com', password: 'Passw0rd!' });
+    expect(dup.status).toBe(409);
+  });
+
+  test('public registration can never create an admin', async () => {
+    const { app } = await setup();
+    const res = await request(app).post('/api/auth/register').send({ username: 'sneaky', email: 's@example.com', password: 'Passw0rd!', role: 'admin' });
+    expect(res.body.data.user.role).toBe('player');
+  });
+});
+
+describe('Admin changes a user\'s email and password', () => {
+  test('new email and password take effect; the old password stops working', async () => {
+    const { app, admin, repositories } = await setup();
+    const res = await admin.patch('/api/admin/users/2/credentials').send({ email: 'New.Mail@Example.com', password: 'Fresh1234' });
+    expect(res.status).toBe(200);
+    expect(res.body.data).toMatchObject({ emailChanged: true, passwordChanged: true, user: { id: 2, email: 'new.mail@example.com' } });
+    expect(JSON.stringify(res.body)).not.toMatch(/Fresh1234|passwordHash/);
+    expect(repositories.data.users[1].passwordHash).not.toBe('Fresh1234');
+    await request(app).post('/api/auth/login').send({ identifier: 'plain_player', password: 'Passw0rd!' }).expect(401);
+    await request(app).post('/api/auth/login').send({ identifier: 'new.mail@example.com', password: 'Fresh1234' }).expect(200);
+    // The user is signed out everywhere, except the admin's own session.
+    expect(repositories.data.endedSessions).toEqual([{ id: 2, keepSessionId: expect.any(String) }]);
+  });
+
+  test('email only leaves the password alone and signs nobody out', async () => {
+    const { app, admin, repositories } = await setup();
+    const res = await admin.patch('/api/admin/users/2/credentials').send({ email: 'only@example.com', password: '' });
+    expect(res.body.data).toMatchObject({ emailChanged: true, passwordChanged: false });
+    await request(app).post('/api/auth/login').send({ identifier: 'only@example.com', password: 'Passw0rd!' }).expect(200);
+    expect(repositories.data.endedSessions).toEqual([]);
+  });
+
+  test.each([
+    [2, {}, 400, 'new email or a new password'],
+    [2, { email: 'not-an-email' }, 400, 'fix the highlighted'],
+    [2, { password: 'short' }, 400, 'fix the highlighted'],
+    [2, { email: 'chief_admin@example.com' }, 409, 'already registered'],
+    [99, { password: 'Fresh1234' }, 404, 'not found'],
+    ['abc', { password: 'Fresh1234' }, 400, 'positive integer'],
+  ])('PATCH user %s credentials %o -> %i', async (id, body, status, message) => {
+    const { admin } = await setup();
+    const res = await admin.patch(`/api/admin/users/${id}/credentials`).send(body);
+    expect(res.status).toBe(status);
+    expect(res.body.error).toMatch(new RegExp(message, 'i'));
+  });
+
+  test('a player cannot change anyone\'s login details', async () => {
+    const { player, repositories } = await setup();
+    await player.patch('/api/admin/users/1/credentials').send({ password: 'Hijack123' }).expect(403);
+    expect(repositories.data.users[0].email).toBe('chief_admin@example.com');
   });
 });

@@ -153,13 +153,23 @@ Two roles: **player** (default for every new account) and **admin**.
   database, on every request** - never a value sent by the browser or
   cached at login. Guests get **401**, players get **403 Forbidden**.
 - Admins see an *Admin Dashboard* button with: player/game/puzzle counts,
-  external API status, a user list (promote/demote) and recent scores
+  external API status, an *Add an admin* form (username, email, password
+  for a new admin account), a user list (promote/demote, and *Edit login*
+  to set a user's new email and/or password) and recent scores
   (remove cheated scores from the leaderboard).
+- **Login as Admin** on the main menu signs in with admin credentials and
+  opens the dashboard. A player account is refused (403) even with the
+  right password, and no session is started.
+- When an admin changes a user's password, it is bcrypt-hashed like any
+  other and every login session of that user is ended (the admin's own
+  session is kept), so whoever knew the old password is signed out.
 - Safety rules: admins cannot change their own role and the last admin
   cannot be demoted.
-- There is deliberately **no way to become admin through the website**.
-  Create the first admin from the terminal after registering in the game:
+- Public registration always creates players - there is **no way to make
+  yourself admin through the website**. Create the first admin from the
+  terminal, either as a brand-new account or by promoting a registered one:
   ```powershell
+  npm run admin:create  -- admin_name admin@example.com Passw0rd1
   npm run admin:promote -- your_username
   npm run admin:demote  -- your_username
   ```
@@ -351,8 +361,11 @@ games, scores, quiz attempts and trophies.
 | PATCH | `/api/admin/users/:id/role` | **admin** | `{ role: "player" \| "admin" }`; not your own role; not the last admin |
 | GET | `/api/admin/scores` | **admin** | 20 most recent scores |
 | DELETE | `/api/admin/scores/:id` | **admin** | Remove a score from the leaderboard |
+| PATCH | `/api/admin/users/:id/credentials` | **admin** | `{ email?, password? }` (at least one) → new login details; a password change signs the user out everywhere |
+| POST | `/api/admin/admins` | **admin** | `{ username, email, password }` → 201 new admin account (same rules as registration; 409 duplicate) |
 | POST | `/api/auth/register` | none | `{ username, email, password, avatar? }` → 201 + logged in; 400 field errors; 409 duplicate (10/hour) |
 | POST | `/api/auth/login` | none | `{ identifier, password }` (username or email) → 200; 401 generic error (10 failures/15 min) |
+| POST | `/api/auth/admin-login` | none | Same as login, but only admin accounts: player → 403, no session |
 | POST | `/api/auth/logout` | none | Destroys the session |
 | GET | `/api/auth/me` | none | `{ user }` or `{ user: null }` - restores identity after reload |
 | POST | `/api/games` | **login** | `{ difficulty }` → `{ gameSessionId }` |

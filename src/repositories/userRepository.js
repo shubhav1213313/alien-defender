@@ -7,10 +7,10 @@ class UserRepository {
     this.pool = pool;
   }
 
-  async create({ username, email, passwordHash, avatar = 'falcon' }) {
+  async create({ username, email, passwordHash, avatar = 'falcon', role = 'player' }) {
     const [result] = await this.pool.execute(
-      'INSERT INTO users (username, email, password_hash, avatar) VALUES (?, ?, ?, ?)',
-      [username, email, passwordHash, avatar],
+      'INSERT INTO users (username, email, password_hash, avatar, role) VALUES (?, ?, ?, ?, ?)',
+      [username, email, passwordHash, avatar, role],
     );
     return result.insertId;
   }
@@ -28,6 +28,24 @@ class UserRepository {
       [identifier, identifier],
     );
     return rows[0] || null;
+  }
+
+  async updateEmail(id, email) {
+    await this.pool.execute('UPDATE users SET email = ? WHERE id = ?', [email, id]);
+  }
+
+  async updatePasswordHash(id, passwordHash) {
+    await this.pool.execute('UPDATE users SET password_hash = ? WHERE id = ?', [passwordHash, id]);
+  }
+
+  // Logs a user out everywhere by deleting their stored login sessions
+  // (except keepSessionId). Session data is JSON written by express-session.
+  async endSessions(id, keepSessionId = null) {
+    const [result] = await this.pool.execute(
+      "DELETE FROM sessions WHERE JSON_VALID(data) AND JSON_EXTRACT(data, '$.userId') = ? AND session_id <> ?",
+      [id, keepSessionId || ''],
+    );
+    return result.affectedRows;
   }
 
   async updateLastLogin(id) {

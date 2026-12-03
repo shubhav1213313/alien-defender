@@ -31,6 +31,13 @@ function createAuthController({ auth, users, now = () => Date.now() }) {
       res.json({ success: true, data: { user, csrfToken } });
     },
 
+    // "Login as Admin": same as login, but only admin accounts get in.
+    async adminLogin(req, res) {
+      const user = await auth.login(req.body, { requireAdmin: true });
+      const csrfToken = await startSession(req, user);
+      res.json({ success: true, data: { user, csrfToken } });
+    },
+
     logout(req, res, next) {
       if (!req.session) return res.json({ success: true, data: { loggedOut: true } });
       return req.session.destroy((err) => {

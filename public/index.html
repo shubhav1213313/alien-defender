@@ -47,6 +47,7 @@
           <button class="btn small" data-panel="profile" data-requires-login>Profile &amp; Trophies</button>
           <button class="btn small" data-panel="admin" data-requires-admin hidden>Admin Dashboard</button>
           <button class="btn small" data-panel="auth" data-guest-only>Log in / Register</button>
+          <button class="btn small" data-panel="admin-login" data-hide-for-admin>Login as Admin</button>
         </div>
         <p class="controls">Puzzles: 0–9 answer · H hint &nbsp;|&nbsp; Bonus rounds: WASD / Arrows move · Space shoot · 1–5 abilities · P / Esc pause &nbsp;|&nbsp; M mute · Enter start</p>
         <figure class="quote" data-quote="menu" aria-live="polite"></figure>
@@ -114,6 +115,20 @@
             </label>
             <p class="form-error" data-form-error></p>
             <button class="btn primary" type="submit">Create account</button>
+          </form>
+        </div>
+      </section>
+
+      <!-- Admin sign-in: only accounts with the admin role are let in (checked on the server). -->
+      <section id="panel-admin-login" class="overlay panel" hidden aria-labelledby="admin-login-title">
+        <div class="panel-box">
+          <button class="panel-close" data-close aria-label="Close">✕</button>
+          <h2 id="admin-login-title">Admin Login</h2>
+          <form id="form-admin-login" class="auth-form" novalidate>
+            <label>Admin username or email<input name="identifier" autocomplete="username" required maxlength="254"></label>
+            <label>Password<input name="password" type="password" autocomplete="current-password" required></label>
+            <p class="form-error" data-form-error></p>
+            <button class="btn primary" type="submit">Log in as admin</button>
           </form>
         </div>
       </section>
