@@ -49,7 +49,7 @@ describe('GameEngine: the game starts with a Banana puzzle level', () => {
     engine.bus.on('arena:open', opened);
     expect(engine.startGame()).toBe(true);
     expect(engine.state.state).toBe(GameState.WAVE_TRANSITION);
-    expect(engine.banner).toEqual({ title: 'LEVEL 1', subtitle: 'Cadet · 10 Banana puzzles' });
+    expect(engine.banner).toEqual({ title: 'LEVEL 1', subtitle: 'Cadet · 5 Banana puzzles' });
     expect(started).toHaveBeenCalled();
     // A duplicate start (e.g. Enter + button click) is ignored.
     expect(engine.startGame()).toBe(false);
@@ -74,9 +74,10 @@ describe('GameEngine: the game starts with a Banana puzzle level', () => {
     skipBanner(engine);
     const answers = [];
     engine.bus.on('quiz:answer', (a) => answers.push(a));
-    expect(engine.scene.aliensLeft).toBe(10);
+    expect(engine.scene.aliensLeft).toBe(5); // level 1: five aliens on every difficulty
+    expect(engine.scene.fleetSize).toBe(5);
     engine.onPuzzleAnswer({ correct: true, livesLeft: 3 });
-    expect(engine.scene.aliensLeft).toBe(9); // Earth's cannon destroyed one
+    expect(engine.scene.aliensLeft).toBe(4); // Earth's cannon destroyed one
     engine.onPuzzleAnswer({ correct: false, livesLeft: 2 });
     expect(engine.earth.lives).toBe(2);
     expect(engine.scene.steps).toBe(1); // the fleet moved closer

@@ -108,12 +108,13 @@ describe('A puzzle level', () => {
     ctx.bus.emit('arena:open', { kind: 'level', wave: 2 });
     await flush();
     expect(document.querySelector('[data-arena="title"]').textContent).toBe('LEVEL 2 · PILOT');
-    expect(ctx.body().querySelector('.reward-preview').textContent).toBe('LEVEL 2 · PILOT · SOLVE 10 BANANA PUZZLES');
+    expect(ctx.body().querySelector('.reward-preview').textContent).toBe('LEVEL 2 · PILOT · 10 ALIENS · SOLVE 10 BANANA PUZZLES');
     const text = ctx.body().textContent;
     expect(text).toMatch(/live Banana API/);
     expect(text).toMatch(/45 seconds per puzzle/);
     expect(text).toMatch(/2 hints/);
     expect(text).toMatch(/3 lives/);
+    expect(text).toMatch(/Destroy at least 8 of them/);
     expect(text).toMatch(/3 in a row = Plasma Shield/);
     expect(ctx.calls[0]).toBe('GET /api/challenges/rules?kind=level&wave=2&difficulty=normal');
   });
@@ -125,7 +126,7 @@ describe('A puzzle level', () => {
     expect(img.getAttribute('src')).toMatch(/^data:image\/png;base64,iVBORw0KGgo0$/);
     expect(ctx.body().querySelectorAll('[data-digit]')).toHaveLength(10);
     const status = ctx.body().querySelector('.arena-progress').textContent;
-    expect(status).toMatch(/PUZZLE 1 OF 10/);
+    expect(status).toMatch(/PUZZLE 1 OF 5/); // level 1: five aliens
     expect(status).toMatch(/Earth ♥♥♥/);
     expect(status).toMatch(/Live Banana API · 300 ms/);
   });
@@ -136,7 +137,7 @@ describe('A puzzle level', () => {
     await pressDigit(solutionFor(0));
     expect(ctx.engine.onPuzzleAnswer).toHaveBeenCalledWith(expect.objectContaining({ correct: true, livesLeft: 3 }));
     await flush();
-    expect(ctx.body().querySelector('.arena-progress').textContent).toMatch(/PUZZLE 2 OF 10/);
+    expect(ctx.body().querySelector('.arena-progress').textContent).toMatch(/PUZZLE 2 OF 5/);
   });
 
   test('a wrong answer shows the solution and costs one of Earth\'s lives', async () => {
@@ -174,16 +175,33 @@ describe('A puzzle level', () => {
     expect(buttonWith('Hint').disabled).toBe(true);
   });
 
-  test('10/10: the level is cleared with 3 stars, streak abilities and points; continue starts the bonus round', async () => {
+  test('level 1 intro: 5 aliens, destroy at least 3 to pass', async () => {
+    const ctx = setup();
+    ctx.bus.emit('arena:open', { kind: 'level', wave: 1 });
+    await flush();
+    expect(ctx.body().querySelector('.reward-preview').textContent).toBe('LEVEL 1 · CADET · 5 ALIENS · SOLVE 5 BANANA PUZZLES');
+    expect(ctx.body().textContent).toMatch(/5 aliens, one per puzzle\. Destroy at least 3 of them/);
+  });
+
+  test('level 1: 3 of 5 correct clears the level with 1 star', async () => {
     const ctx = setup();
     await openLevel(ctx);
+    await answer([true, false, true, false, true]);
+    await flush();
+    expect(ctx.engine.applyArenaRewards).toHaveBeenCalledWith(expect.any(String), expect.objectContaining({ passed: true, stars: 1, correct: 3, total: 5 }));
+    expect(ctx.body().textContent).toMatch(/LEVEL 1 CLEARED ★☆☆/);
+  });
+
+  test('10/10: the level is cleared with 3 stars, streak abilities and points; continue starts the bonus round', async () => {
+    const ctx = setup();
+    await openLevel(ctx, 2);
     await answer(Array(10).fill(true));
     await flush();
     expect(ctx.engine.applyArenaRewards).toHaveBeenCalledWith(expect.any(String), expect.objectContaining({
       passed: true, stars: 3, correct: 10, bestStreak: 10,
     }));
     const text = ctx.body().textContent;
-    expect(text).toMatch(/LEVEL 1 CLEARED ★★★/);
+    expect(text).toMatch(/LEVEL 2 CLEARED ★★★/);
     expect(text).toMatch(/10 \/ 10/);
     expect(text).toMatch(/VOID STORM ready for the bonus rounds \(key 5\)/);
     await click('Start the bonus round');

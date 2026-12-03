@@ -129,11 +129,11 @@ describe('Arena results are recorded by the server', () => {
     const agent = await player(app);
     const { body } = await agent.post('/api/games').send({ difficulty: 'normal' });
     const gameSessionId = body.data.gameSessionId;
-    await playArena(agent, gameSessionId, { correct: 8 });
+    await playArena(agent, gameSessionId, { wave: 2, correct: 8 });
     advance(300);
     const res = await agent.post(`/api/games/${gameSessionId}/result`).send({ ...result(), arenaCorrect: 50, arenaQuestions: 50 });
     expect(res.body.data).toMatchObject({ arenaCorrect: 8, arenaQuestions: 10 });
-    expect(repositories.data.quiz[0]).toMatchObject({ userId: 1, gameSessionId, kind: 'level', wave: 1, correct: 8, total: 10, bestStreak: 8 });
+    expect(repositories.data.quiz[0]).toMatchObject({ userId: 1, gameSessionId, kind: 'level', wave: 2, correct: 8, total: 10, bestStreak: 8 });
     expect(repositories.data.quiz[0].points).toBeGreaterThan(0);
   });
 
@@ -178,7 +178,7 @@ describe('Achievements, profile and leaderboard', () => {
     const agent = await player(app);
     let { body } = await agent.post('/api/games').send({ difficulty: 'hard' });
     const first = body.data.gameSessionId;
-    await playArena(agent, first, { wave: 1, correct: 10 });
+    await playArena(agent, first, { wave: 2, correct: 10 });
     advance(600);
     const res = await agent.post(`/api/games/${first}/result`).send(VICTORY);
     const ids = res.body.data.newAchievements.map((a) => a.id).sort();
@@ -261,5 +261,34 @@ describe('Achievements, profile and leaderboard', () => {
     expect(hard.map((r) => r.username)).toEqual(['cara_c']);
     expect((await request(app).get('/api/leaderboard?difficulty=insane')).status).toBe(400);
     expect((await request(app).get('/api/leaderboard?limit=500')).status).toBe(400);
+  });
+});
+
+describe('Level 1: five aliens', () => {
+  test('3 of 5 correct passes level 1 and is saved as 3/5', async () => {
+    const { app, repositories } = setup();
+    const agent = await player(app);
+    const { body } = await agent.post('/api/games').send({ difficulty: 'hard' });
+    const claim = await playArena(agent, body.data.gameSessionId, { wave: 1, correct: 3 });
+    expect(claim.body.data).toMatchObject({ passed: true, correct: 3, total: 5, stars: 1 });
+    expect(repositories.data.quiz[0]).toMatchObject({ wave: 1, correct: 3, total: 5 });
+  });
+
+  test('2 of 5 correct fails level 1', async () => {
+    const { app } = setup();
+    const agent = await player(app);
+    const { body } = await agent.post('/api/games').send({ difficulty: 'easy' });
+    const claim = await playArena(agent, body.data.gameSessionId, { wave: 1, correct: 2 });
+    expect(claim.body.data).toMatchObject({ passed: false, correct: 2, wrong: 3 });
+  });
+
+  test('5 of 5 in level 1 is a Perfect Level', async () => {
+    const { app, advance } = setup();
+    const agent = await player(app);
+    const { body } = await agent.post('/api/games').send({ difficulty: 'normal' });
+    await playArena(agent, body.data.gameSessionId, { wave: 1, correct: 5 });
+    advance(120);
+    const res = await agent.post(`/api/games/${body.data.gameSessionId}/result`).send(result());
+    expect(res.body.data.newAchievements.map((a) => a.id)).toContain('perfect_quiz');
   });
 });

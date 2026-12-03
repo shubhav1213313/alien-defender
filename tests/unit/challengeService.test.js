@@ -43,12 +43,12 @@ describe('ChallengeService: puzzle levels', () => {
     expect(() => service.createArena({ kind: '__proto__', wave: 1 })).toThrow(/kind must be/);
   });
 
-  test('a level is 10 live Banana puzzles with 3 lives', async () => {
+  test('level 1 is 5 live Banana puzzles with 3 lives', async () => {
     const { service, arena, provider } = setup();
-    expect(arena).toMatchObject({ maxQuestions: 10, lives: 3, livesLeft: 3, hintsLeft: 3, timeLimitSeconds: 60, name: 'Cadet' });
-    const results = await play(service, Array(10).fill(true));
-    expect(results.at(-1)).toMatchObject({ completed: true, passed: true, correctCount: 10, livesLeft: 3, answered: 10 });
-    expect(provider.getPuzzle).toHaveBeenCalledTimes(10);
+    expect(arena).toMatchObject({ maxQuestions: 5, lives: 3, livesLeft: 3, hintsLeft: 3, timeLimitSeconds: 60, name: 'Cadet' });
+    const results = await play(service, Array(5).fill(true));
+    expect(results.at(-1)).toMatchObject({ completed: true, passed: true, correctCount: 5, livesLeft: 3, answered: 5 });
+    expect(provider.getPuzzle).toHaveBeenCalledTimes(5);
     await expect(service.getQuestion('c1')).rejects.toMatchObject({ status: 409 });
   });
 
@@ -64,7 +64,7 @@ describe('ChallengeService: puzzle levels', () => {
     const { service } = setup();
     const q = await service.getQuestion('c1');
     expect(JSON.stringify(q)).not.toMatch(/solution|correctAnswer/);
-    expect(q).toMatchObject({ questionNumber: 1, maxQuestions: 10, source: 'banana', latencyMs: 100, livesLeft: 3 });
+    expect(q).toMatchObject({ questionNumber: 1, maxQuestions: 5, source: 'banana', latencyMs: 100, livesLeft: 3 });
   });
 
   test('asking again returns the same puzzle (no rerolling)', async () => {

@@ -3,7 +3,7 @@ import { ABILITIES } from '../game/AbilityDefinitions.js';
 import { el } from './dom.js';
 
 // The Banana puzzle screen - the MAIN screen of the game.
-//   level - 10 live Banana API puzzles; Earth's shield has 3 lives
+//   level - 5 (level 1) or 10 live Banana API puzzles; Earth's shield has 3 lives
 //   boss  - the Mothership: 10 correct answers break its 10 shield layers
 // Flow: level intro -> puzzle (image, 0-9 buttons, timer, hint) -> instant
 // feedback -> next puzzle ... -> level result (stars, points, abilities).
@@ -100,7 +100,7 @@ export class PuzzleScreen {
         el('li', {}, `You have ${rules.timeLimitSeconds} seconds per puzzle - faster answers score more. ${hintRule}`),
         isBoss
           ? el('li', {}, `Break all ${rules.targetCorrect} shield layers before Earth loses its ${rules.lives} lives.`)
-          : el('li', {}, `Earth's shield has ${rules.lives} lives: every wrong answer costs one. Finish the 10 puzzles with a life left to pass.`),
+          : el('li', {}, `${rules.questions} aliens, one per puzzle. Destroy at least ${rules.passCorrect} of them (answer ${rules.passCorrect} of ${rules.questions} correctly) to pass - every wrong answer costs Earth one of its ${rules.lives} lives.`),
         el('li', {}, 'Correct answers in a row multiply your points: x2 from 3 in a row, x3 from 5 in a row.')),
       isBoss ? null : el('p', { class: 'arena-abilities' },
         `Answer streaks unlock abilities for the bonus rounds: ${rules.streakAbilities.map((a) => `${a.streak} in a row = ${a.name}`).join(' · ')}`),

@@ -28,23 +28,27 @@ the game screen. On the right, the alien fleet moves towards Earth:
 
 ### Puzzle levels (the main game)
 
-Five levels of **10 live Banana API puzzles** each:
+Five levels of live Banana API puzzles, one puzzle per alien in the fleet.
+Level 1 is a short warm-up of **5 aliens** on every difficulty; levels 2–5
+have **10**:
 
-| Level | Name | Time per puzzle (Normal) | Hints for the level | Base points per correct answer |
-|---|---|---|---|---|
-| 1 | Cadet | 60 s | 3 | 100 |
-| 2 | Pilot | 45 s | 2 | 200 |
-| 3 | Captain | 35 s | 1 | 300 |
-| 4 | Commander | 25 s | 1 (costs 100 points) | 400 |
-| 5 | Earth Defender | 20 s | none | 500 |
+| Level | Name | Aliens / puzzles | Correct answers to pass | Time per puzzle (Normal) | Hints for the level | Base points per correct answer |
+|---|---|---|---|---|---|---|
+| 1 | Cadet | 5 | 3 | 60 s | 3 | 100 |
+| 2 | Pilot | 10 | 8 | 45 s | 2 | 200 |
+| 3 | Captain | 10 | 8 | 35 s | 1 | 300 |
+| 4 | Commander | 10 | 8 | 25 s | 1 (costs 100 points) | 400 |
+| 5 | Earth Defender | 10 | 8 | 20 s | none | 500 |
 
 - Answer with the **0–9 buttons** or number keys. You get one answer per
   puzzle. **H** shows a hint: the answer's parity and range, never the
   answer itself.
 - **Lives:** Earth's shield starts every level with 3 lives. Lose all 3
-  and Earth falls, which means game over. To pass a level, finish all 10
-  puzzles with at least one life left.
-- **Stars:** 10/10 = ★★★, 9/10 = ★★☆, 8/10 = ★☆☆.
+  and Earth falls, which means game over. To pass a level, destroy at
+  least the number of aliens in the table above (3 of 5 in level 1, 8 of
+  10 later), which is the same as keeping at least one life.
+- **Stars:** all correct = ★★★, one miss = ★★☆, two misses = ★☆☆
+  (5/5, 4/5, 3/5 in level 1; 10/10, 9/10, 8/10 later).
 - **Points:** for each correct answer you get the level's base points,
   plus up to 100 for speed. This is then multiplied by your **streak**:
   x2 from 3 correct in a row, x3 from 5 in a row. A passed level adds a
@@ -108,8 +112,8 @@ The browser only shows what the server says.
   API or, during an outage, from the backup API below. If both are
   unavailable the server answers `503 PUZZLE_API_UNAVAILABLE` and the
   screen offers **Retry** or **Quit to menu**.
-- The whole campaign can be won with the minimum pass (8/10 in every
-  level) and without ever using an ability, as an automated full-game
+- The whole campaign can be won with the minimum pass (3/5 in level 1,
+  8/10 in every later level) and without ever using an ability, as an automated full-game
   test shows.
 
 ### Backup puzzle API: Open Trivia DB
@@ -226,7 +230,7 @@ Motivational quotes on the menu, game-over and victory screens come from
 - **11 achievements**, almost all earned through Banana puzzles, unlocked
   from server-recorded results and stored in MySQL: First Solve, Puzzle
   Hunter (100 solved), Level Survivor, Boss Slayer, First Victory, Streak
-  Master (7 in a row), Perfect Level (10/10), Knowledge Master (250
+  Master (7 in a row), Perfect Level (every puzzle of a level correct), Knowledge Master (250
   solved), Hardened Defender, Legendary Defender, Storm Caller (10 in a
   row).
 
