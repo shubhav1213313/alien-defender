@@ -67,6 +67,8 @@
 }
 .auth-form input:focus, .auth-form select:focus { outline: 2px solid var(--accent); border-color: transparent; }
 .auth-form small[data-field-error], .form-error { color: #ff4d6d; font-size: 0.8rem; margin: 0; min-height: 1em; }
+.admin-add-form { max-width: 420px; margin-bottom: 12px; }
+.form-actions { display: flex; gap: 8px; }
 .hint { font-size: 0.75rem; }
 
 .profile-head { margin: 0; color: var(--muted); }

@@ -73,3 +73,67 @@ test('a 403 from the server is shown, not hidden', async () => {
   await view.load();
   expect(document.querySelector('[data-admin-body]').textContent).toBe('You do not have permission to do that');
 });
+
+test('"Login as Admin" posts to the admin login route and opens the dashboard', async () => {
+  const api = jest.fn(async () => ({ user: ADMIN }));
+  const panels = new Panels(document);
+  const account = new AccountUI({ api, bus: new EventBus(), panels, root: document });
+  account.setUser(null);
+  const button = document.querySelector('[data-panel="admin-login"]');
+  expect(button.hidden).toBe(false);
+  button.click();
+  const form = document.getElementById('form-admin-login');
+  form.querySelector('[name="identifier"]').value = 'chief';
+  form.querySelector('[name="password"]').value = 'Secret123';
+  form.dispatchEvent(new Event('submit', { cancelable: true }));
+  await new Promise((r) => setTimeout(r, 0));
+  expect(api).toHaveBeenCalledWith('/api/auth/admin-login', { method: 'POST', body: { identifier: 'chief', password: 'Secret123' } });
+  expect(document.getElementById('panel-admin').hidden).toBe(false);
+  expect(button.hidden).toBe(true); // hidden once you are an admin
+  account.setUser(PLAYER);
+  expect(button.hidden).toBe(false); // players can still switch to an admin account
+});
+
+test('the dashboard form creates a new admin account', async () => {
+  const base = adminApi();
+  const api = jest.fn(async (url, opts = {}) => (url === '/api/admin/admins' ? { ...ADMIN, id: 3, username: 'deputy' } : base(url, opts)));
+  const view = new AdminView({ container: document.querySelector('[data-admin-body]'), account: { user: ADMIN }, api });
+  await view.load();
+  const form = document.querySelector('.admin-add-form');
+  form.querySelector('[name="username"]').value = 'deputy';
+  form.querySelector('[name="email"]').value = 'd@x.io';
+  form.querySelector('[name="password"]').value = 'Secret123';
+  form.dispatchEvent(new Event('submit', { cancelable: true }));
+  await new Promise((r) => setTimeout(r, 0));
+  expect(api).toHaveBeenCalledWith('/api/admin/admins', { method: 'POST', body: { username: 'deputy', email: 'd@x.io', password: 'Secret123' } });
+  expect(document.querySelector('[data-admin-body]').textContent).toContain('"deputy" created');
+});
+
+test('"Edit login" sends only the filled-in fields and reports the change', async () => {
+  const base = adminApi();
+  const api = jest.fn(async (url, opts = {}) => (url === '/api/admin/users/2/credentials'
+    ? { user: { ...PLAYER, email: 'new@x.io' }, emailChanged: false, passwordChanged: true }
+    : base(url, opts)));
+  const view = new AdminView({ container: document.querySelector('[data-admin-body]'), account: { user: ADMIN }, api });
+  await view.load();
+  const row = document.querySelector('[data-user-row="2"]');
+  [...row.querySelectorAll('button')].find((b) => b.textContent === 'Edit login').click();
+  const form = document.querySelector('[data-edit-row="2"] form');
+  form.querySelector('[name="password"]').value = 'Fresh1234';
+  form.dispatchEvent(new Event('submit', { cancelable: true }));
+  await new Promise((r) => setTimeout(r, 0));
+  expect(api).toHaveBeenCalledWith('/api/admin/users/2/credentials', { method: 'PATCH', body: { password: 'Fresh1234' } });
+  expect(document.querySelector('[data-admin-body]').textContent).toContain('pilot: password was changed');
+});
+
+test('"Edit login" with nothing filled in sends nothing', async () => {
+  const api = adminApi();
+  const view = new AdminView({ container: document.querySelector('[data-admin-body]'), account: { user: ADMIN }, api });
+  await view.load();
+  [...document.querySelector('[data-user-row="2"]').querySelectorAll('button')].find((b) => b.textContent === 'Edit login').click();
+  const form = document.querySelector('[data-edit-row="2"] form');
+  form.dispatchEvent(new Event('submit', { cancelable: true }));
+  await new Promise((r) => setTimeout(r, 0));
+  expect(api).not.toHaveBeenCalledWith(expect.stringContaining('/credentials'), expect.anything());
+  expect(form.querySelector('[data-form-error]').textContent).toMatch(/new email or a new password/);
+});

@@ -5,6 +5,7 @@ const { asyncHandler } = require('./asyncHandler');
 
 //   POST /api/auth/register  { username, email, password, avatar? }
 //   POST /api/auth/login     { identifier, password }  (username or email)
+//   POST /api/auth/admin-login { identifier, password } (admin accounts only)
 //   POST /api/auth/logout
 //   GET  /api/auth/me
 function createAuthRouter(deps, { limit = true } = {}) {
@@ -23,6 +24,7 @@ function createAuthRouter(deps, { limit = true } = {}) {
 
   router.post('/register', registerLimiter, asyncHandler(c.register));
   router.post('/login', loginLimiter, asyncHandler(c.login));
+  router.post('/admin-login', loginLimiter, asyncHandler(c.adminLogin));
   router.post('/logout', c.logout);
   router.get('/me', asyncHandler(c.me));
   return router;

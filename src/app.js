@@ -125,7 +125,7 @@ function createApp(options = {}) {
   app.use('/api/challenges', createChallengeRouter(challengeService, { limitCreation: rateLimiting, scores }));
   app.use('/api', createGameRouter({ scores, achievements: repositories.achievements }));
   app.use('/api', createInfoRouter({ quotes: quoteService, puzzles: puzzleService }));
-  app.use('/api/admin', createAdminRouter({ admin, users: repositories.users }));
+  app.use('/api/admin', createAdminRouter({ admin, users: repositories.users, auth }));
 
   app.use('/api', notFound);
   app.use(errorHandler);
