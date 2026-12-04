@@ -442,3 +442,13 @@ if the database does not exist yet.
   instead of its bundled older copy.
 
 
+
+## Credits
+
+- **Developed by:** Shubhav Dhital ([@shubhav1213313](https://github.com/shubhav1213313)),
+  for CIS046-3 Software for Enterprise.
+- **Reference project:** [DhanushNehru/alien-defender-game](https://github.com/DhanushNehru/alien-defender-game)
+  was used as a reference and starting idea for this game.
+- **AI assistance:** parts of this project were built with help from
+  [Claude](https://claude.ai), Anthropic's AI assistant. All of the work was
+  directed, reviewed and tested by me.
